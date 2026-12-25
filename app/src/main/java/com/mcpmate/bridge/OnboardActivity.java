@@ -83,7 +83,7 @@ public class OnboardActivity extends Activity {
             public void run() {
                 try {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                    toast("请找到「MCP交互器」并开启");
+                    toast("请找到「KonaTap」并开启");
                 } catch (Throwable t) {
                     toast("无法打开设置");
                 }
@@ -94,7 +94,7 @@ public class OnboardActivity extends Activity {
             public void run() {
                 try {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                    toast("请找到「MCP交互器 兼容模式」并开启");
+                    toast("请找到「KonaTap 兼容模式」并开启");
                 } catch (Throwable t) {
                     toast("无法打开设置");
                 }
@@ -156,6 +156,10 @@ public class OnboardActivity extends Activity {
                         toast("请先允许 Shizuku 授权，再点完成");
                         return;
                     }
+                    if (!a11yOn()) {
+                        mustA11y();
+                        return;
+                    }
                 } else {
                     if (!a11yOn()) {
                         toast("请先开启无障碍服务（必需）");
@@ -193,17 +197,18 @@ public class OnboardActivity extends Activity {
     private void applyModeLayout() {
         boolean vd = Config.isVdMode();
         if (cardS1 != null) {
-            cardS1.setVisibility(vd ? View.GONE : View.VISIBLE);
+            cardS1.setVisibility(View.VISIBLE);
         }
         if (cardSu != null) {
             cardSu.setVisibility(vd ? View.GONE : View.VISIBLE);
         }
 
         if (vd) {
-            setTitle(tvT3, "1. 通知权限");
-            setTitle(tvT4, "2. 电池优化白名单");
-            setTitle(tvT5, "3. 后台弹出界面");
-            setTitle(tvT6, "4. 急停悬浮球");
+            setTitle(tvT1, "1. 无障碍服务");
+            setTitle(tvT3, "2. 通知权限");
+            setTitle(tvT4, "3. 电池优化白名单");
+            setTitle(tvT5, "4. 后台弹出界面");
+            setTitle(tvT6, "5. 急停悬浮球");
         } else {
             setTitle(tvT1, "1. 无障碍服务");
             setTitle(tvT2, "2. 兼容模式");
@@ -215,7 +220,7 @@ public class OnboardActivity extends Activity {
 
         if (tvSub != null) {
             tvSub.setText(vd
-                    ? "虚拟屏模式：需完成通知、电池、后台弹窗、悬浮球四项，并授予 Shizuku"
+                    ? "虚拟屏模式：第 1 项无障碍用于读节点树，另需 Shizuku 授权，以及通知、电池、后台弹窗、悬浮球"
                     : "普通模式：第 1 项和第 6 项是必需的");
         }
         StopBar.setSmall(vd);
@@ -225,6 +230,32 @@ public class OnboardActivity extends Activity {
         if (tv != null) {
             tv.setText(text);
         }
+    }
+
+    private void mustA11y() {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("必须开启无障碍服务")
+                .setMessage("虚拟屏模式需要无障碍服务来读取虚拟屏上的节点树，"
+                        + "点击和读屏都依赖它。\n\n"
+                        + "去系统设置的「无障碍 → 已安装的应用」里找到「KonaTap」开启，"
+                        + "然后回来重新点击完成。")
+                .setCancelable(false)
+                .setPositiveButton("去开启", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                            toast("请找到「KonaTap」并开启");
+                        } catch (Throwable t) {
+                            toast("无法打开无障碍设置");
+                        }
+                    }
+                })
+                .setNegativeButton("退出应用", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        finishAffinity();
+                    }
+                })
+                .show();
     }
 
     private void mustShizuku() {

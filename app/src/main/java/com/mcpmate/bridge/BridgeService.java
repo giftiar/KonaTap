@@ -185,11 +185,13 @@ public class BridgeService extends Service {
         });
 
         if (!VdMgr.shizukuAlive()) {
+            VdMgr.reset();
             Log.add("Shizuku 未运行，虚拟屏不可用");
             return;
         }
         if (!VdMgr.hasPerm()) {
-            Log.add("Shizuku 未授权，请到设置页授权");
+            VdMgr.reset();
+            Log.add("Shizuku 未授权（或授权已被撤销），请到设置页重新授权");
             return;
         }
         VdMgr.bind(c);

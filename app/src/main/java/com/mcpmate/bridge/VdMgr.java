@@ -111,7 +111,64 @@ public class VdMgr {
     }
 
     public static boolean ready() {
-        return svc != null;
+        IVdSvc s = svc;
+        if (s == null) {
+            return false;
+        }
+        try {
+            if (!s.asBinder().pingBinder()) {
+                svc = null;
+                binding = false;
+                lastError = "虚拟屏服务已失效";
+                return false;
+            }
+        } catch (Throwable t) {
+            svc = null;
+            binding = false;
+            lastError = "虚拟屏服务已失效";
+            return false;
+        }
+        return true;
+    }
+
+    public static void reset() {
+        svc = null;
+        binding = false;
+    }
+
+    private static volatile boolean binderHooked = false;
+
+    public static void hookBinder() {
+        if (binderHooked) {
+            return;
+        }
+        binderHooked = true;
+        try {
+            Shizuku.addBinderReceivedListener(new Shizuku.OnBinderReceivedListener() {
+                public void onBinderReceived() {
+                    lastError = "";
+                    Log.add("Shizuku 服务已启动");
+                    Context c = BridgeService.ctx();
+                    if (c != null && hasPerm()) {
+                        bind(c);
+                    }
+                }
+            });
+            Shizuku.addBinderDeadListener(new Shizuku.OnBinderDeadListener() {
+                public void onBinderDead() {
+                    svc = null;
+                    binding = false;
+                    lastError = "Shizuku 服务已停止";
+                    Log.add("Shizuku 服务已停止");
+                    Listener l = listener;
+                    if (l != null) {
+                        l.onLost();
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            lastError = "hook binder: " + t;
+        }
     }
 
     public static boolean shizukuAlive() {

@@ -100,7 +100,7 @@ public class Config {
     }
 
     public static String getName() {
-        return "MCP交互器";
+        return "KonaTap";
     }
 
     public static boolean isFollowWallpaper() {

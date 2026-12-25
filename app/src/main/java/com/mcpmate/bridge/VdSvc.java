@@ -48,10 +48,12 @@ import java.util.List;
 
 public class VdSvc extends IVdSvc.Stub {
 
-    // 0 means no VIRTUAL_DISPLAY_FLAG_PUBLIC, which is a private display.
-    // Do not change this to 1: public displays require CAPTURE_VIDEO_OUTPUT,
-    // which is reserved for system components and throws SecurityException here.
-    private static final int FLAG_PRIVATE = 0;
+    // VIRTUAL_DISPLAY_FLAG_PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH.
+    // OWN_CONTENT_ONLY is mandatory: a PUBLIC display without it is treated as screen
+    // sharing and needs CAPTURE_VIDEO_OUTPUT, which this app cannot hold.
+    // A private display never shows up for accessibility; only this combination lets
+    // A11ySvc read the node tree of the virtual display.
+    private static final int FLAG_PUBLIC_TOUCH = 1 | 8 | 64;
     private static final long FRAME_MIN_GAP = 45L;
     private static final int MODE_ASYNC = 0;
     private static final int injectMode = MODE_ASYNC;
@@ -315,6 +317,7 @@ public class VdSvc extends IVdSvc.Stub {
                 if (pc != null) {
                     appCtx = pc;
                     ctxNote = "ok via " + pkg;
+                    fixAttribution(pc);
                     return appCtx;
                 }
             } catch (Throwable t) {
@@ -327,6 +330,82 @@ public class VdSvc extends IVdSvc.Stub {
         ctxNote = "failed: " + note;
         appCtx = sys;
         return appCtx;
+    }
+
+    private static void fixAttribution(Context c) {
+        if (c == null) {
+            return;
+        }
+        try {
+            setField(c, "mOpPackageName", "com.android.shell");
+            setField(c, "mBasePackageName", "com.android.shell");
+            Object attr = getField(c, "mAttributionSource");
+            if (attr != null) {
+                Object st = getField(attr, "mAttributionSourceState");
+                if (st != null) {
+                    setField(st, "packageName", "com.android.shell");
+                    setIntField(st, "uid", 2000);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Object getField(Object t, String name) {
+        Class<?> cls = t.getClass();
+        int guard = 0;
+        while (cls != null && guard++ < 8) {
+            try {
+                java.lang.reflect.Field f = cls.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(t);
+            } catch (NoSuchFieldException e) {
+                cls = cls.getSuperclass();
+            } catch (Throwable e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static void setField(Object t, String name, String value) {
+        Class<?> cls = t.getClass();
+        int guard = 0;
+        while (cls != null && guard++ < 8) {
+            try {
+                java.lang.reflect.Field f = cls.getDeclaredField(name);
+                if (f.getType() != String.class) {
+                    return;
+                }
+                f.setAccessible(true);
+                f.set(t, value);
+                return;
+            } catch (NoSuchFieldException e) {
+                cls = cls.getSuperclass();
+            } catch (Throwable e) {
+                return;
+            }
+        }
+    }
+
+    private static void setIntField(Object t, String name, int value) {
+        Class<?> cls = t.getClass();
+        int guard = 0;
+        while (cls != null && guard++ < 8) {
+            try {
+                java.lang.reflect.Field f = cls.getDeclaredField(name);
+                if (f.getType() != int.class) {
+                    return;
+                }
+                f.setAccessible(true);
+                f.setInt(t, value);
+                return;
+            } catch (NoSuchFieldException e) {
+                cls = cls.getSuperclass();
+            } catch (Throwable e) {
+                return;
+            }
+        }
     }
 
     private static synchronized Object input() {
@@ -468,7 +547,7 @@ public class VdSvc extends IVdSvc.Stub {
             r = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
             String nm = "mcp-vd-" + System.currentTimeMillis();
             VirtualDisplay v = dm.createVirtualDisplay(nm, width, height, density,
-                    r.getSurface(), FLAG_PRIVATE);
+                    r.getSurface(), FLAG_PUBLIC_TOUCH);
             if (v == null) {
                 r.close();
                 return "FAIL createVirtualDisplay null (ctx=" + ctxNote + ")";
@@ -611,6 +690,20 @@ public class VdSvc extends IVdSvc.Stub {
                 + " size=" + w + "x" + h
                 + twist
                 + (out.length() == 0 ? "" : " | " + out);
+    }
+
+    private static Method mGetDisplayId;
+
+    private static int eventDisplay(InputEvent ev) {
+        try {
+            if (mGetDisplayId == null) {
+                mGetDisplayId = findMethod(InputEvent.class, "getDisplayId");
+            }
+            Object r = mGetDisplayId.invoke(ev);
+            return r instanceof Integer ? ((Integer) r).intValue() : -1;
+        } catch (Throwable t) {
+            return -2;
+        }
     }
 
     private boolean send(InputEvent ev) {
@@ -929,12 +1022,14 @@ public class VdSvc extends IVdSvc.Stub {
         }
         boolean a;
         boolean b;
+        int seen;
         synchronized (GESTURE) {
             long down = SystemClock.uptimeMillis();
             KeyEvent kd = new KeyEvent(down, SystemClock.uptimeMillis(),
                     KeyEvent.ACTION_DOWN, keycode, 0);
             kd.setSource(InputDevice.SOURCE_KEYBOARD);
             a = send(kd);
+            seen = eventDisplay(kd);
             sleep(30);
             KeyEvent ku = new KeyEvent(down, SystemClock.uptimeMillis(),
                     KeyEvent.ACTION_UP, keycode, 0);
@@ -942,7 +1037,7 @@ public class VdSvc extends IVdSvc.Stub {
             b = a && send(ku);
         }
         if (a && b) {
-            return "OK key " + keycode;
+            return "OK key " + keycode + " display=" + seen;
         }
         String out = exec("input -d " + displayId + " keyevent " + keycode);
         if (out.length() > 0) {

@@ -237,7 +237,11 @@ public class SettingsActivity extends Activity {
                             }
                             Config.setVdMode(vd);
                             BridgeService.applyMode(SettingsActivity.this);
-                            toast("已切换，MCP 客户端需重新连接");
+                            if (vd && !Ui.ready()) {
+                                toast("虚拟屏模式需要无障碍服务，请先开启后再启动服务");
+                            } else {
+                                toast("已切换，MCP 客户端需重新连接");
+                            }
                         }
                     });
         }
@@ -318,7 +322,7 @@ public class SettingsActivity extends Activity {
         }
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("清理本应用虚拟屏")
-                .setMessage("只会清理 MCP交互器 自己创建的虚拟屏和孤儿进程。\n"
+                .setMessage("只会清理 KonaTap 自己创建的虚拟屏和孤儿进程。\n"
                         + "其他应用的虚拟屏不会被触碰。\n\n"
                         + "如果当前有 AI 任务正在运行，会被中断。")
                 .setPositiveButton("确认清理",
@@ -453,7 +457,8 @@ public class SettingsActivity extends Activity {
         if (VdMgr.ready()) {
             b.append("\n--- info ---\n").append(VdMgr.info());
         }
-        b.append("\nnote: 本模式不靠无障碍，只需要 Shizuku。\n");
+        b.append("\nnote: 虚拟屏模式需要两个权限：Shizuku 负责建屏和输入，")
+                .append("无障碍服务负责读节点树。\n");
         return b.toString();
     }
 

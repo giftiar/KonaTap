@@ -152,7 +152,7 @@ public class InfoBar {
             dot = d;
 
             TextView name = new TextView(app);
-            name.setText("MCP交互器");
+            name.setText("KonaTap");
             name.setTextSize(11.5f);
             name.setTextColor(C_MAIN);
             name.setTypeface(Typeface.DEFAULT_BOLD);

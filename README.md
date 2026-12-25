@@ -1,4 +1,4 @@
-# MCP交互器
+# KonaTap
 
 <p align="center">
   <strong>把 Android 手机变成 AI 可以操作的设备。</strong><br/>
@@ -91,7 +91,7 @@ AI 可以直接调用的工具。
 ### 1. 安装
 
 ```
-adb install MCP交互器_1.0.0.apk
+adb install KonaTap_1.0.1.apk
 ```
 
 ### 2. 首次启动
@@ -140,8 +140,8 @@ adb install MCP交互器_1.0.0.apk
 
 ```json
 {
-  "name": "MCP交互器",
-  "version": "1.0.0",
+  "name": "KonaTap",
+  "version": "1.0.1",
   "guard": "on",
   "paused": "no",
   "estop": "floating_ball (running)"
@@ -207,7 +207,7 @@ adb install MCP交互器_1.0.0.apk
 ```
 你的手机（主屏）
   │
-  └─ MCP交互器 App（悬浮小窗、控制面板）
+  └─ KonaTap App（悬浮小窗、控制面板）
         │ Shizuku 绑定
         ▼
      Shizuku 用户服务进程（shell 身份）

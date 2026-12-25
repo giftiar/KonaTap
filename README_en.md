@@ -1,4 +1,4 @@
-# MCP Bridge
+# KonaTap
 
 <p align="center">
   <strong>Turn an Android phone into a device an AI can operate.</strong><br/>
@@ -97,7 +97,7 @@ In fallback a tap takes about 71 ms. Everything still works but is slower.
 ### 1. Install
 
 ```
-adb install MCPBridge_1.0.0.apk
+adb install KonaTap_1.0.1.apk
 ```
 
 ### 2. First launch
@@ -146,8 +146,8 @@ Use `server_status` to confirm the connection:
 
 ```json
 {
-  "name": "MCP Bridge",
-  "version": "1.0.0",
+  "name": "KonaTap",
+  "version": "1.0.1",
   "guard": "on",
   "paused": "no",
   "estop": "floating_ball (running)"
@@ -220,7 +220,7 @@ slow recognition.
 ```
 Your phone (main screen)
   │
-  └─ MCP Bridge app (floating preview, control panel)
+  └─ KonaTap app (floating preview, control panel)
         │ Shizuku bind
         ▼
      Shizuku user service (shell identity)

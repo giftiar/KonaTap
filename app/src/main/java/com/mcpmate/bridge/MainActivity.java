@@ -289,7 +289,11 @@ public class MainActivity extends Activity {
         tvUrls = (TextView) findViewById(R.id.tv_urls);
         View perm = findViewById(R.id.box_perm);
         if (perm != null) {
-            perm.setVisibility(Config.isVdMode() ? View.GONE : View.VISIBLE);
+            perm.setVisibility(View.VISIBLE);
+        }
+        View unlock = findViewById(R.id.btn_unlock);
+        if (unlock != null && Config.isVdMode()) {
+            unlock.setVisibility(View.GONE);
         }
         tvLog = (TextView) findViewById(R.id.tv_log);
         tvCrash = (TextView) findViewById(R.id.tv_crash);
@@ -304,6 +308,20 @@ public class MainActivity extends Activity {
                     Config.setEnabled(checked);
                     if (checked) {
                         if (Config.isVdMode()) {
+                            if (!Ui.ready()) {
+                                loading = true;
+                                swEnable.setChecked(false);
+                                loading = false;
+                                Config.setEnabled(false);
+                                pendingCheck = true;
+                                ask("必须开启无障碍服务",
+                                        "虚拟屏模式需要无障碍服务来读取虚拟屏上的节点树。\n\n"
+                                        + "Shizuku 负责建屏和输入，无障碍负责读节点和点击；"
+                                        + "没有它，虚拟屏的 vd_tree 会一直失败。",
+                                        "去开启", 0);
+                                delayed();
+                                return;
+                            }
                             askOrient();
                         } else {
                             BridgeService.start(MainActivity.this);
@@ -324,7 +342,7 @@ public class MainActivity extends Activity {
         click(R.id.btn_unlock, new Act() {
             public void run() {
                 openA11y();
-                toast("请开启「MCP交互器 兼容模式」");
+                toast("请开启「KonaTap 兼容模式」");
             }
         });
         click(R.id.btn_copy, new Act() {
@@ -381,10 +399,14 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (!Config.isVdMode() && !Ui.ready()) {
+        if (!Ui.ready()) {
             pendingCheck = true;
             ask("必须开启无障碍服务",
-                    "MCP交互器需要无障碍服务才能读取屏幕和执行操作。\n\n"
+                    Config.isVdMode()
+                            ? "虚拟屏模式需要无障碍服务来读取虚拟屏上的节点树。\n\n"
+                            + "Shizuku 负责建屏和输入，无障碍负责读节点和点击；"
+                            + "没有它，虚拟屏的 vd_tree 会一直失败。"
+                            : "KonaTap需要无障碍服务才能读取屏幕和执行操作。\n\n"
                             + "没有它，任何人都无法操作手机；有了它，AI 才能帮你做事。",
                     "去开启", 0);
             return;
@@ -558,7 +580,7 @@ public class MainActivity extends Activity {
     private void openA11y() {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            toast("请找到「MCP交互器」并开启");
+            toast("请找到「KonaTap」并开启");
         } catch (Throwable t) {
             toast("无法打开无障碍设置");
         }
@@ -598,7 +620,7 @@ public class MainActivity extends Activity {
         try {
             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle("用户协议 · 免责声明 · 隐私政策")
-                    .setMessage("欢迎使用 MCP交互器，使用前请仔细阅读：\n\n"
+                    .setMessage("欢迎使用 KonaTap，使用前请仔细阅读：\n\n"
                             + "【用户协议】\n"
                             + "1. 本应用提供本地 MCP 服务与屏幕自动化能力。\n"
                             + "2. 请勿将本应用用于任何违法违规用途。\n\n"

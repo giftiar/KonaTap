@@ -18,6 +18,7 @@
 package com.mcpmate.bridge;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
@@ -70,6 +71,17 @@ public class A11ySvc extends AccessibilityService {
         super.onServiceConnected();
         inst = this;
         rev++;
+        try {
+            AccessibilityServiceInfo si = getServiceInfo();
+            if (si != null) {
+                si.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                        | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+                setServiceInfo(si);
+            }
+        } catch (Throwable t) {
+            Log.add("无障碍 flags 设置失败: " + t);
+        }
         Log.add("无障碍已连接");
     }
 
@@ -380,6 +392,270 @@ public class A11ySvc extends AccessibilityService {
             }
         }
         return b.toString();
+    }
+
+    public static String vdTree(int displayId, int limit) {
+        A11ySvc s = inst;
+        if (s == null) {
+            return "ERROR: accessibility service is off";
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            return "ERROR: getWindowsOnAllDisplays needs API 30";
+        }
+        if (displayId <= 0) {
+            return "ERROR: no displayId";
+        }
+        SparseArray<List<AccessibilityWindowInfo>> all;
+        try {
+            all = s.getWindowsOnAllDisplays();
+        } catch (Throwable t) {
+            return "ERROR: " + t;
+        }
+        if (all == null) {
+            return "ERROR: no display map";
+        }
+        List<AccessibilityWindowInfo> ws = all.get(displayId);
+        if (ws == null || ws.isEmpty()) {
+            StringBuilder d = new StringBuilder();
+            for (int i = 0; i < all.size(); i++) {
+                if (d.length() > 0) {
+                    d.append(',');
+                }
+                d.append(all.keyAt(i));
+            }
+            return "ERROR: display " + displayId
+                    + " is not visible to accessibility; visible=" + d;
+        }
+        if (limit <= 0) {
+            limit = 200;
+        }
+        StringBuilder b = new StringBuilder();
+        int[] count = {0};
+        for (int i = 0; i < ws.size(); i++) {
+            AccessibilityWindowInfo w = ws.get(i);
+            if (w == null) {
+                continue;
+            }
+            AccessibilityNodeInfo root = null;
+            try {
+                root = w.getRoot();
+            } catch (Throwable ignored) {
+            }
+            if (root == null) {
+                b.append("window ").append(i).append(" root=null\n");
+                continue;
+            }
+            try {
+                vdWalk(b, root, 0, count, limit);
+            } finally {
+                root.recycle();
+            }
+        }
+        if (count[0] == 0) {
+            return "ERROR: no nodes on display " + displayId;
+        }
+        return b.append("nodes=").append(count[0]).append('\n').toString();
+    }
+
+    private static void vdWalk(StringBuilder b, AccessibilityNodeInfo n,
+                               int depth, int[] count, int limit) {
+        if (n == null || depth > 60 || count[0] >= limit) {
+            return;
+        }
+        count[0]++;
+        String cls = "";
+        try {
+            CharSequence c = n.getClassName();
+            cls = c == null ? "" : c.toString();
+        } catch (Throwable ignored) {
+        }
+        int dot = cls.lastIndexOf('.');
+        if (dot >= 0) {
+            cls = cls.substring(dot + 1);
+        }
+        StringBuilder line = new StringBuilder();
+        line.append(count[0]).append(' ');
+        for (int i = 0; i < depth && i < 12; i++) {
+            line.append(' ');
+        }
+        line.append(cls);
+        try {
+            String id = n.getViewIdResourceName();
+            if (id != null) {
+                line.append(" id=").append(id);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (!n.isPassword()) {
+                CharSequence t = n.getText();
+                if (t != null && t.length() > 0) {
+                    line.append(" text=\"").append(t).append('"');
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            CharSequence d = n.getContentDescription();
+            if (d != null && d.length() > 0) {
+                line.append(" desc=\"").append(d).append('"');
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (n.isClickable()) {
+                line.append(" CLICK");
+            }
+            if (n.isEditable()) {
+                line.append(" EDIT");
+            }
+            if (n.isScrollable()) {
+                line.append(" SCROLL");
+            }
+            if (!n.isEnabled()) {
+                line.append(" OFF");
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Rect r = new Rect();
+            n.getBoundsInScreen(r);
+            line.append(' ').append(r.left).append(',').append(r.top)
+                    .append(' ').append(r.width()).append('x').append(r.height());
+        } catch (Throwable ignored) {
+        }
+        b.append(line).append('\n');
+        int num = 0;
+        try {
+            num = n.getChildCount();
+        } catch (Throwable ignored) {
+        }
+        for (int i = 0; i < num && count[0] < limit; i++) {
+            AccessibilityNodeInfo ch = null;
+            try {
+                ch = n.getChild(i);
+            } catch (Throwable ignored) {
+            }
+            if (ch == null) {
+                continue;
+            }
+            try {
+                vdWalk(b, ch, depth + 1, count, limit);
+            } finally {
+                ch.recycle();
+            }
+        }
+    }
+
+    public static String vdClickText(int displayId, String text) {
+        A11ySvc s = inst;
+        if (s == null) {
+            return "ERROR: accessibility service is off";
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            return "ERROR: getWindowsOnAllDisplays needs API 30";
+        }
+        if (displayId <= 0 || text == null || text.length() == 0) {
+            return "ERROR: bad arguments";
+        }
+        SparseArray<List<AccessibilityWindowInfo>> all;
+        try {
+            all = s.getWindowsOnAllDisplays();
+        } catch (Throwable t) {
+            return "ERROR: " + t;
+        }
+        List<AccessibilityWindowInfo> ws = all == null ? null : all.get(displayId);
+        if (ws == null || ws.isEmpty()) {
+            return "ERROR: display " + displayId + " has no accessibility window";
+        }
+        for (int i = 0; i < ws.size(); i++) {
+            AccessibilityWindowInfo w = ws.get(i);
+            if (w == null) {
+                continue;
+            }
+            AccessibilityNodeInfo root = null;
+            try {
+                root = w.getRoot();
+            } catch (Throwable ignored) {
+            }
+            if (root == null) {
+                continue;
+            }
+            try {
+                String r = vdClickIn(root, text);
+                if (r != null) {
+                    return r;
+                }
+            } finally {
+                root.recycle();
+            }
+        }
+        return "ERROR: no node matched " + text;
+    }
+
+    private static String vdClickIn(AccessibilityNodeInfo n, String text) {
+        if (n == null) {
+            return null;
+        }
+        boolean hit = false;
+        try {
+            CharSequence t = n.getText();
+            CharSequence d = n.getContentDescription();
+            if ((t != null && text.contentEquals(t))
+                    || (d != null && text.contentEquals(d))) {
+                hit = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (hit) {
+            try {
+                if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return "OK clicked " + text;
+                }
+            } catch (Throwable ignored) {
+            }
+            AccessibilityNodeInfo p = null;
+            try {
+                p = n.getParent();
+            } catch (Throwable ignored) {
+            }
+            if (p != null) {
+                try {
+                    if (p.isClickable()
+                            && p.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return "OK clicked parent of " + text;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    p.recycle();
+                }
+            }
+            return "ERROR: node found but ACTION_CLICK refused for " + text;
+        }
+        int num = 0;
+        try {
+            num = n.getChildCount();
+        } catch (Throwable ignored) {
+        }
+        for (int i = 0; i < num; i++) {
+            AccessibilityNodeInfo ch = null;
+            try {
+                ch = n.getChild(i);
+            } catch (Throwable ignored) {
+            }
+            if (ch == null) {
+                continue;
+            }
+            try {
+                String r = vdClickIn(ch, text);
+                if (r != null) {
+                    return r;
+                }
+            } finally {
+                ch.recycle();
+            }
+        }
+        return null;
     }
 
     private static int countNodes(AccessibilityNodeInfo n, int depth) {

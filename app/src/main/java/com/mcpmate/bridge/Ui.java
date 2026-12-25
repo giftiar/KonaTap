@@ -279,7 +279,7 @@ public class Ui {
     public static String snapshot(boolean includeOffscreen) {
         AccessibilityService s = A11ySvc.inst;
         if (s == null) {
-            return "ERROR: 无障碍服务未开启，请先在 App 内开启「MCP交互器」";
+            return "ERROR: 无障碍服务未开启，请先在 App 内开启「KonaTap」";
         }
         AccessibilityNodeInfo root;
         try {
@@ -416,7 +416,7 @@ public class Ui {
             } else {
                 b.append("  兼容模式服务【未开启】。微信、夸克等应用会检测这项：");
                 b.append("未开启时它们故意不返回任何界面内容。\n");
-                b.append("  处理方式：告知用户去系统设置 → 无障碍 → 开启「MCP交互器 兼容模式」，");
+                b.append("  处理方式：告知用户去系统设置 → 无障碍 → 开启「KonaTap 兼容模式」，");
                 b.append("开启后再重新快照。\n");
                 b.append("  在用户开启之前，不要反复重试快照，也不要靠猜坐标点击。\n");
             }
@@ -1141,7 +1141,7 @@ public class Ui {
 
     private static String prepare(String action, boolean allowStale) {
         if (!ready()) {
-            return "ERROR: accessibility service is not enabled, turn on MCP交互器 in system settings";
+            return "ERROR: accessibility service is not enabled, turn on KonaTap in system settings";
         }
         if (Config.isPaused()) {
             return pausedMsg(action);

@@ -23,12 +23,12 @@ import android.os.Build;
 public class Theme2 {
 
     private static final int[] STYLES = new int[]{
-            R.style.Theme_McpBridge_Blue,
-            R.style.Theme_McpBridge_Green,
-            R.style.Theme_McpBridge_Purple,
-            R.style.Theme_McpBridge_Orange,
-            R.style.Theme_McpBridge_Pink,
-            R.style.Theme_McpBridge_Teal
+            R.style.Theme_KonaTap_Blue,
+            R.style.Theme_KonaTap_Green,
+            R.style.Theme_KonaTap_Purple,
+            R.style.Theme_KonaTap_Orange,
+            R.style.Theme_KonaTap_Pink,
+            R.style.Theme_KonaTap_Teal
     };
 
     public static final String[] NAMES = new String[]{
@@ -58,7 +58,7 @@ public class Theme2 {
         }
         try {
             if (useDyn()) {
-                a.setTheme(R.style.Theme_McpBridge_Dyn);
+                a.setTheme(R.style.Theme_KonaTap_Dyn);
                 return;
             }
             int s = Config.getSeed();

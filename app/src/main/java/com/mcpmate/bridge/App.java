@@ -48,6 +48,10 @@ public class App extends Application {
         } catch (Throwable ignored) {
         }
         try {
+            VdMgr.hookBinder();
+        } catch (Throwable ignored) {
+        }
+        try {
             final Thread.UncaughtExceptionHandler prev =
                     Thread.getDefaultUncaughtExceptionHandler();
             Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {

@@ -25,8 +25,8 @@ import org.json.JSONObject;
 public class VdTools {
 
     private static final String STATE
-            = "state: ready / service_missing / shizuku_missing / shizuku_denied / "
-            + "display_missing / overlay_denied";
+            = "state: ready / a11y_missing / service_missing / shizuku_missing / "
+            + "shizuku_denied / display_missing / overlay_denied";
 
     static String instructions() {
         StringBuilder b = new StringBuilder();
@@ -35,13 +35,24 @@ public class VdTools {
                 .append("You operate an isolated virtual display. The user's own screen is ")
                 .append("untouched and your work is invisible to them.\n\n");
 
+        b.append("PREREQUISITE\n")
+                .append("This mode needs both Shizuku and the accessibility service. ")
+                .append("Shizuku creates the display and injects input; the accessibility ")
+                .append("service reads the node tree.\n\n");
+
         b.append("READING\n")
+                .append("vd_tree returns the accessibility node tree of the virtual display: ")
+                .append("class, text, view id, bounds and clickability. Use it before ocr; ")
+                .append("it is exact and needs no OCR.\n")
+                .append("When vd_tree reports that the display is not visible or has no ")
+                .append("nodes, fall back to ocr.\n")
                 .append("ocr returns every recognised text line with an index and an exact ")
                 .append("centre in virtual display pixels. Pass those centres to gestures ")
-                .append("unchanged. No accessibility tree exists here; ocr is the only way ")
-                .append("to inspect the display and the only way to verify an action.\n\n");
+                .append("unchanged.\n\n");
 
         b.append("ACTING\n")
+                .append("vd_click_text clicks a node by its exact text or content ")
+                .append("description, no coordinates needed.\n")
                 .append("click taps. long_click holds in place. swipe moves between two ")
                 .append("points. long_drag holds before moving and is the only reliable way ")
                 .append("to reorder lists, drag handles and select text.\n")
@@ -88,8 +99,22 @@ public class VdTools {
                 prop("grid", "boolean", "Also draw a coordinate grid on the image (default false)"));
         arr.put(tool("ocr",
                 "Reads the virtual display and returns every text line with an index and its "
-                        + "exact centre coordinate. This is the only way to inspect the display.",
+                        + "exact centre coordinate. Use it when vd_tree has no nodes.",
                 schema(ocrProps, null)));
+
+        arr.put(tool("vd_tree",
+                "Returns the accessibility node tree of the virtual display: class, text, "
+                        + "view id, bounds and clickability. Prefer it over ocr when it "
+                        + "returns nodes. Says which step failed when the accessibility "
+                        + "service is off or the display is not visible.",
+                schema(props(prop("limit", "integer",
+                        "Maximum nodes to return, default 200")), null)));
+
+        arr.put(tool("vd_click_text",
+                "Clicks the node on the virtual display whose text or content description "
+                        + "matches exactly. Needs no coordinates.",
+                schema(props(prop("text", "string", "Exact text or content description")),
+                        required("text"))));
 
         JSONObject pointProps = props(
                 prop("x", "integer", "X coordinate"),
@@ -236,6 +261,26 @@ public class VdTools {
 
         if ("ocr".equals(name)) {
             return ocr(a);
+        }
+
+        if ("vd_tree".equals(name)) {
+            int id = pick(VdMgr.info(), "displayId=");
+            if (id <= 0) {
+                return result("ERROR: no displayId\n" + state(ctx), true);
+            }
+            return result(A11ySvc.vdTree(id, a.optInt("limit", 200)), false);
+        }
+
+        if ("vd_click_text".equals(name)) {
+            int id = pick(VdMgr.info(), "displayId=");
+            if (id <= 0) {
+                return result("ERROR: no displayId\n" + state(ctx), true);
+            }
+            String r = A11ySvc.vdClickText(id, a.optString("text", ""));
+            if (r.startsWith("OK")) {
+                Overlay.clearAction();
+            }
+            return result(r + diffSuffix(ctx), !r.startsWith("OK"));
         }
 
         if ("click".equals(name)) {
@@ -870,7 +915,14 @@ public class VdTools {
             return "shizuku_denied: Shizuku permission not granted";
         }
         if (!VdMgr.ready()) {
+            if (ctx != null) {
+                VdMgr.bind(ctx);
+            }
             return "service_missing: virtual display service not connected";
+        }
+        if (!Ui.ready()) {
+            return "a11y_missing: virtual display mode needs the accessibility service "
+                    + "to read the node tree; turn it on in system settings";
         }
         String info = VdMgr.info();
         if (info.contains("ready=false")) {
@@ -889,8 +941,11 @@ public class VdTools {
                 .append("  ").append(w > h ? "landscape" : "portrait")
                 .append('\n');
         b.append("Use these pixel bounds for every coordinate.\n");
-        b.append("No accessibility tree and no focus. Use type_text to enter text;")
-                .append(" it drives a bundled input method.");
+        b.append(Ui.ready()
+                ? "Accessibility is on: call vd_tree first, it returns the node tree of "
+                + "this display and vd_click_text clicks a node without coordinates.\n"
+                : "Accessibility is off: vd_tree will fail, use ocr to read the display.\n");
+        b.append("Use type_text to enter text; it drives a bundled input method.");
         return b.toString();
     }
 

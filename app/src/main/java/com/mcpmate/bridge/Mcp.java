@@ -25,7 +25,7 @@ import org.json.JSONObject;
 public class Mcp {
 
     public static final String PROTOCOL = "2024-11-05";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
     public static final String VERSION_TEXT = VERSION;
     public static final String PROTOCOL_TEXT = PROTOCOL;
 
@@ -537,7 +537,7 @@ public class Mcp {
                     "screen_snapshot", "ocr", "find_text", "current_app",
                     "server_status", "list_apps", "screen_info",
                     "list_downloads", "self_test", "wait", "wait_for_text",
-                    "vd_info", "read_focus_text", "set_status"));
+                    "vd_info", "vd_tree", "read_focus_text", "set_status"));
 
     static boolean isReadOnly(String name) {
         return READ_ONLY.contains(name);
