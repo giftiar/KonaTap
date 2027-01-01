@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.KonaTap" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@color/kona_window_night</item>
+        <item name="android:statusBarColor">@color/kona_window_night</item>
+        <item name="android:navigationBarColor">@color/kona_window_night</item>
+        <item name="android:windowAnimationStyle">@style/KonaPageAnim</item>
+        <item name="android:colorAccent">#FF8C8C8C</item>
+        <item name="android:colorControlActivated">#FF8C8C8C</item>
+        <item name="android:colorControlNormal">#FF9E9E9E</item>
+    </style>
+
+</resources>

@@ -245,6 +245,38 @@ public class Config {
         return getInt("vdbally", -1);
     }
 
+    public static String getDownloadTree() {
+        return getString("dl_tree", "");
+    }
+
+    public static void setDownloadTree(String v) {
+        putString("dl_tree", v == null ? "" : v);
+    }
+
+    public static String getDownloadLabel() {
+        return getString("dl_label", "");
+    }
+
+    public static void setDownloadLabel(String v) {
+        putString("dl_label", v == null ? "" : v);
+    }
+
+    public static int getTheme() {
+        return getInt("theme", 0);
+    }
+
+    public static void setTheme(int v) {
+        putInt("theme", v);
+    }
+
+    public static int getAppearance() {
+        return getInt("appearance", 0);
+    }
+
+    public static void setAppearance(int v) {
+        putInt("appearance", v);
+    }
+
     public static void setVdBallPos(int x, int y) {
         putInt("vdballx", x);
         putInt("vdbally", y);

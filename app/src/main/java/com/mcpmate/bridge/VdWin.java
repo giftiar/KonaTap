@@ -17,83 +17,64 @@
 
 package com.mcpmate.bridge;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Point;
+import android.graphics.RectF;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class VdWin {
 
     private static VdWin inst;
 
-    private static final int BALL_DP = 38;
-    private static final int OPEN_DP = 220;
-    private static final int OPEN_DP_LAND = 340;
+    private static final int OPEN_W_DP = 200;
+    private static final int MIN_W_DP = 120;
     private static final int PREVIEW_LONG = 1100;
     private static final int PREVIEW_Q = 72;
     private static final long FRAME_GAP = 120L;
-    private static final int TAP_SLOP_DP = 8;
+    private static final long DUR_OPEN = 300L;
+    private static final long DUR_CLOSE = 320L;
+    private static final long OVERLAP = 100L;
 
     private final Context ctx;
     private final WindowManager wm;
-    private float aspect = 1f;
-
-    private FrameLayout root;
-    private FrameLayout body;
-    private ImageView image;
-    private TextView badge;
-    private TextView btn;
-    private TextView rot;
-    private volatile boolean rotBusy;
-    private volatile float lastPreviewAspect;
-    private WindowManager.LayoutParams lp;
-
-    private volatile boolean open;
-    private volatile int pollGen;
-    private Thread poll;
     private final Handler ui = new Handler(Looper.getMainLooper());
-
-    private float downRawX;
-    private float downRawY;
-    private float lastContentX;
-    private float lastContentY;
-    private static final java.util.concurrent.ExecutorService TOUCH =
-            java.util.concurrent.Executors.newSingleThreadExecutor(
-                    new java.util.concurrent.ThreadFactory() {
-                        public Thread newThread(Runnable r) {
-                            Thread t = new Thread(r, "vd-utouch");
-                            t.setDaemon(true);
-                            return t;
-                        }
-                    });
-    private boolean twoFinger;
-    private boolean contentTouch;
-    private boolean customSize;
-    private boolean pendingDown;
-    private long lastMoveAt;
-    private static final long MOVE_GAP = 16L;
-    private int startX;
-    private int startY;
-    private int startW;
-    private int startH;
-    private float startDist;
-    private boolean pinching;
-    private boolean moved;
+    private final PathInterpolator ease = new PathInterpolator(0.2f, 0f, 0f, 1f);
 
     private int scrW;
     private int scrH;
+    private float aspect = 2.0f;
+    private volatile float lastPreviewAspect;
+
+    private FrameLayout capRoot;
+    private WindowManager.LayoutParams capLp;
+
+    private FrameLayout pipRoot;
+    private ImageView image;
+    private WindowManager.LayoutParams pipLp;
+
+    private volatile boolean open;
+    private volatile boolean busy;
+    private volatile int pollGen;
+    private Thread poll;
 
     public static void show(Context c) {
         if (inst != null) {
@@ -127,10 +108,38 @@ public class VdWin {
         }
     }
 
+    public static void refresh(Context c) {
+        VdWin w = inst;
+        if (w != null) {
+            w.rebuild();
+        } else {
+            show(c);
+        }
+    }
+
     private VdWin(Context c) {
         ctx = c.getApplicationContext();
         wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-        recomputeAspect();
+    }
+
+    private int dp(float v) {
+        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        if (v < lo) {
+            return lo;
+        }
+        if (v > hi) {
+            return hi;
+        }
+        return v;
+    }
+
+    private static int overlayType() {
+        return Build.VERSION.SDK_INT >= 26
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
     private int[] realSize() {
@@ -138,7 +147,7 @@ public class VdWin {
         int h = 0;
         try {
             if (wm != null) {
-                android.graphics.Point p = new android.graphics.Point();
+                Point p = new Point();
                 wm.getDefaultDisplay().getRealSize(p);
                 w = p.x;
                 h = p.y;
@@ -166,34 +175,8 @@ public class VdWin {
             w = h;
             h = t;
         }
-        aspect = (w > 0 && h > 0) ? h / (float) w : 1f;
-    }
-
-    public static void refresh(Context c) {
-        VdWin w = inst;
-        if (w != null) {
-            w.rebuild();
-        } else {
-            show(c);
-        }
-    }
-
-    private void rebuild() {
-        int x = lp.x;
-        int y = lp.y;
-        int ww = lp.width;
-        recomputeAspect();
-        detach();
-        attach();
-        if (root != null) {
-            lp.x = x;
-            lp.y = y;
-            if (open) {
-                lp.width = ww;
-                lp.height = Math.round(ww * aspect);
-            }
-            push();
-            Config.setVdBallPos(lp.x, lp.y);
+        if (w > 0 && h > 0) {
+            aspect = h / (float) w;
         }
     }
 
@@ -202,111 +185,283 @@ public class VdWin {
             int[] real = realSize();
             scrW = real[0];
             scrH = real[1];
-
-            lp = new WindowManager.LayoutParams();
-            lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
-            lp.format = PixelFormat.TRANSLUCENT;
-            lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-            lp.gravity = Gravity.TOP | Gravity.START;
-
-            int savedX = Config.getVdBallX();
-            int savedY = Config.getVdBallY();
-            open = Config.isVdBallOpen();
-
-            if (open) {
-                customSize = false;
-                fitOpenSize();
-            } else {
-                lp.width = dp(BALL_DP);
-                lp.height = dp(BALL_DP);
+            if (wm == null || scrW <= 0 || scrH <= 0) {
+                return false;
             }
-            lp.x = savedX >= 0 ? savedX : Math.max(0, scrW - lp.width - dp(16));
-            lp.y = savedY >= 0 ? savedY : Math.max(dp(60), Math.round(scrH * 0.62f));
-            lp.x = clamp(lp.x, 0, Math.max(0, scrW - lp.width));
-            lp.y = clamp(lp.y, 0, Math.max(0, scrH - lp.height));
-
-            root = new FrameLayout(ctx);
-
-            body = new FrameLayout(ctx);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xF01A1A1A);
-            bg.setCornerRadius(dp(10));
-            bg.setStroke(dp(2), 0xFF3DDC84);
-            body.setBackground(bg);
-
-            image = new ImageView(ctx);
-            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            image.setBackgroundColor(Color.BLACK);
-            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(-1, -1);
-            int grip = dp(10);
-            ilp.setMargins(grip, grip, grip, grip);
-            body.addView(image, ilp);
-
-            badge = new TextView(ctx);
-            badge.setTextColor(0xFF3DDC84);
-            badge.setTextSize(8f);
-            badge.setText("VD");
-            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2);
-            blp.gravity = Gravity.BOTTOM | Gravity.START;
-            blp.setMargins(dp(7), 0, 0, dp(4));
-            body.addView(badge, blp);
-
-            btn = new TextView(ctx);
-            btn.setText("\u25BE");
-            btn.setTextColor(Color.WHITE);
-            btn.setTextSize(11f);
-            btn.setGravity(Gravity.CENTER);
-            GradientDrawable cbg = new GradientDrawable();
-            cbg.setColor(0xCC000000);
-            cbg.setShape(GradientDrawable.OVAL);
-            btn.setBackground(cbg);
-            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(22), dp(22));
-            clp.gravity = Gravity.TOP | Gravity.END;
-            clp.setMargins(0, dp(3), dp(3), 0);
-            body.addView(btn, clp);
-            btn.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    collapse();
-                }
-            });
-
-            rot = new TextView(ctx);
-            rot.setText("\u21BB");
-            rot.setTextColor(0xDDFFFFFF);
-            rot.setTextSize(13f);
-            rot.setGravity(Gravity.CENTER);
-            GradientDrawable rbg = new GradientDrawable();
-            rbg.setColor(0x55000000);
-            rbg.setShape(GradientDrawable.OVAL);
-            rot.setBackground(rbg);
-            FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(24), dp(24));
-            rlp.gravity = Gravity.TOP | Gravity.START;
-            rlp.setMargins(dp(3), dp(3), 0, 0);
-            body.addView(rot, rlp);
-            rot.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    doRotate();
-                }
-            });
-
-            root.addView(body, new FrameLayout.LayoutParams(-1, -1));
-
-            root.setOnTouchListener(new View.OnTouchListener() {
-                public boolean onTouch(View v, MotionEvent e) {
-                    return handle(e);
-                }
-            });
-
-            wm.addView(root, lp);
-            applyMode();
-            if (open) {
-                startPoll();
+            recomputeAspect();
+            buildCapsule();
+            if (Config.isVdBallOpen()) {
+                expand(false);
             }
             return true;
         } catch (Throwable t) {
             Log.add("VdWin attach: " + t);
-            root = null;
             return false;
+        }
+    }
+
+    private void buildCapsule() {
+        Kona.P p = Kona.cur(ctx);
+
+        capRoot = new FrameLayout(ctx);
+        int pad = dp(4);
+        capRoot.setPadding(pad, pad, pad, pad);
+
+        LinearLayout box = Kit.hbox(ctx);
+        box.setPadding(dp(11), dp(8), dp(11), dp(8));
+        box.setBackground(Kit.gdStroke(11, p.surfaceLowest, p.outlineStrong, 1, ctx));
+        Kit.shadow(box, 2);
+
+        ImageView ic = new ImageView(ctx);
+        ic.setImageResource(R.drawable.ic_monitor);
+        ic.setImageTintList(ColorStateList.valueOf(p.onSurfaceVar));
+        box.addView(ic, Kit.lp(ctx, 14, 14, 0, 0, 5, 0));
+
+        TextView tv = Kit.text(ctx, "虚拟屏", 10.5f, p.onSurface, true);
+        tv.setSingleLine(true);
+        box.addView(tv, Kit.lp(ctx, -2, -2, 0, 0, 4, 0));
+
+        ImageView chev = new ImageView(ctx);
+        chev.setImageResource(R.drawable.ic_chev_down);
+        chev.setImageTintList(ColorStateList.valueOf(p.onSurfaceVar));
+        chev.setAlpha(0.7f);
+        box.addView(chev, Kit.lp(ctx, 9, 9));
+
+        capRoot.addView(box, new FrameLayout.LayoutParams(-2, -2));
+
+        capRoot.measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int w = Math.max(1, capRoot.getMeasuredWidth());
+        int h = Math.max(1, capRoot.getMeasuredHeight());
+
+        capLp = new WindowManager.LayoutParams(
+                w, h, overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+        capLp.gravity = Gravity.TOP | Gravity.START;
+
+        int sx = Config.getVdBallX();
+        int sy = Config.getVdBallY();
+        int defX = Math.max(0, scrW - w - dp(12));
+        int defY = Math.max(dp(60), Math.round(scrH * 0.62f));
+        capLp.x = sx < 0 ? defX : clamp(sx, 0, Math.max(0, scrW - w));
+        capLp.y = sy < 0 ? defY : clamp(sy, 0, Math.max(0, scrH - h));
+
+        final int slop = dp(6);
+        capRoot.setOnTouchListener(new View.OnTouchListener() {
+            float downX;
+            float downY;
+            int startX;
+            int startY;
+            boolean moved;
+
+            public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startX = capLp.x;
+                    startY = capLp.y;
+                    moved = false;
+                    return true;
+                }
+                if (a == MotionEvent.ACTION_MOVE) {
+                    int dx = Math.round(e.getRawX() - downX);
+                    int dy = Math.round(e.getRawY() - downY);
+                    if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
+                        moved = true;
+                    }
+                    if (moved) {
+                        capLp.x = clamp(startX + dx, 0,
+                                Math.max(0, scrW - capLp.width));
+                        capLp.y = clamp(startY + dy, 0,
+                                Math.max(0, scrH - capLp.height));
+                        push(capRoot, capLp);
+                    }
+                    return true;
+                }
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    if (!moved) {
+                        expand(true);
+                    } else {
+                        Config.setVdBallPos(capLp.x, capLp.y);
+                    }
+                    return true;
+                }
+                return true;
+            }
+        });
+
+        wm.addView(capRoot, capLp);
+    }
+
+    private void seedPipSize() {
+        int w = dp(OPEN_W_DP);
+        int h = Math.round(w * aspect);
+        int capH = Math.round(scrH * 0.62f);
+        if (h > capH) {
+            h = capH;
+            w = Math.round(h / aspect);
+        }
+        int minW = dp(MIN_W_DP);
+        if (w < minW) {
+            w = minW;
+            h = Math.round(w * aspect);
+        }
+        if (w > scrW - dp(8)) {
+            w = scrW - dp(8);
+            h = Math.round(w * aspect);
+        }
+        pipLp.width = Math.max(dp(60), w);
+        pipLp.height = Math.max(dp(60), h);
+    }
+
+    private void expand(boolean anim) {
+        if (open || busy || pipRoot != null || capLp == null) {
+            return;
+        }
+        Kona.P p = Kona.cur(ctx);
+        recomputeAspect();
+
+        pipRoot = buildPip(p);
+        pipLp = new WindowManager.LayoutParams();
+        pipLp.type = overlayType();
+        pipLp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        pipLp.format = PixelFormat.TRANSLUCENT;
+        pipLp.gravity = Gravity.TOP | Gravity.START;
+        seedPipSize();
+        pipLp.x = clamp(capLp.x, 0, Math.max(0, scrW - pipLp.width));
+        pipLp.y = clamp(capLp.y, 0, Math.max(0, scrH - pipLp.height));
+
+        if (capRoot != null) {
+            capRoot.setVisibility(View.INVISIBLE);
+        }
+
+        try {
+            wm.addView(pipRoot, pipLp);
+        } catch (Throwable t) {
+            Log.add("VdWin open: " + t);
+            pipRoot = null;
+            pipLp = null;
+            image = null;
+            if (capRoot != null) {
+                capRoot.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
+
+        Config.setVdBallOpen(true);
+        open = true;
+
+        if (anim) {
+            busy = true;
+            pipRoot.setPivotX(0f);
+            pipRoot.setPivotY(0f);
+            pipRoot.setScaleX(capLp.width / (float) pipLp.width);
+            pipRoot.setScaleY(capLp.height / (float) pipLp.height);
+            pipRoot.setTranslationX(capLp.x - pipLp.x);
+            pipRoot.setTranslationY(capLp.y - pipLp.y);
+            pipRoot.setAlpha(0f);
+            pipRoot.animate()
+                    .scaleX(1f).scaleY(1f)
+                    .translationX(0f).translationY(0f)
+                    .alpha(1f)
+                    .setDuration(DUR_OPEN)
+                    .setInterpolator(ease)
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator a) {
+                            busy = false;
+                        }
+                    })
+                    .start();
+        }
+
+        startPoll();
+    }
+
+    private void collapse() {
+        if (!open || busy || pipRoot == null || capLp == null) {
+            return;
+        }
+        busy = true;
+        open = false;
+        Config.setVdBallOpen(false);
+        pollGen++;
+
+        final FrameLayout pr = pipRoot;
+        final WindowManager.LayoutParams pl = pipLp;
+        final int cw = capLp.width;
+        final int ch = capLp.height;
+        final int cx = capLp.x;
+        final int cy = capLp.y;
+
+        if (capRoot != null) {
+            capRoot.setVisibility(View.VISIBLE);
+            capRoot.setPivotX(cw / 2f);
+            capRoot.setPivotY(ch / 2f);
+            capRoot.setAlpha(0f);
+            capRoot.setScaleX(0.9f);
+            capRoot.setScaleY(0.9f);
+            capRoot.animate()
+                    .alpha(1f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(OVERLAP)
+                    .setDuration(DUR_CLOSE - OVERLAP)
+                    .setInterpolator(ease)
+                    .start();
+        }
+
+        pr.setPivotX(0f);
+        pr.setPivotY(0f);
+        pr.animate()
+                .scaleX(cw / (float) pl.width)
+                .scaleY(ch / (float) pl.height)
+                .translationX(cx - pl.x)
+                .translationY(cy - pl.y)
+                .alpha(0f)
+                .setDuration(DUR_CLOSE)
+                .setInterpolator(ease)
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator a) {
+                        removePip();
+                        busy = false;
+                    }
+                })
+                .start();
+    }
+
+    private void removePip() {
+        FrameLayout pr = pipRoot;
+        pipRoot = null;
+        pipLp = null;
+        releaseBitmap();
+        image = null;
+        if (pr != null) {
+            try {
+                if (pr.getParent() != null) {
+                    wm.removeViewImmediate(pr);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void releaseBitmap() {
+        ImageView iv = image;
+        if (iv == null) {
+            return;
+        }
+        Object tag = iv.getTag();
+        iv.setTag(null);
+        if (tag instanceof Bitmap) {
+            try {
+                ((Bitmap) tag).recycle();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -320,64 +475,339 @@ public class VdWin {
             } catch (Throwable ignored) {
             }
         }
-        FrameLayout r = root;
-        root = null;
-        if (r != null) {
+        removePip();
+        if (capRoot != null) {
             try {
-                if (r.getParent() != null) {
-                    wm.removeViewImmediate(r);
+                if (capRoot.getParent() != null) {
+                    wm.removeViewImmediate(capRoot);
                 }
             } catch (Throwable ignored) {
-                try {
-                    wm.removeView(r);
-                } catch (Throwable ignored2) {
-                }
             }
         }
-        if (image != null) {
-            Bitmap old = (Bitmap) image.getTag();
-            image.setTag(null);
-            if (old != null) {
-                try {
-                    old.recycle();
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        image = null;
-        body = null;
-        badge = null;
-        btn = null;
-        rot = null;
+        capRoot = null;
+        capLp = null;
+        open = false;
+        busy = false;
     }
 
-    private void doRotate() {
-        if (rotBusy) {
+    private void rebuild() {
+        if (busy) {
             return;
         }
-        rotBusy = true;
-        new Thread(new Runnable() {
+        int x = capLp != null ? capLp.x : -1;
+        int y = capLp != null ? capLp.y : -1;
+        boolean wasOpen = Config.isVdBallOpen();
+        detach();
+        if (!attach()) {
+            return;
+        }
+        if (x >= 0 && capLp != null) {
+            capLp.x = clamp(x, 0, Math.max(0, scrW - capLp.width));
+            capLp.y = clamp(y, 0, Math.max(0, scrH - capLp.height));
+            push(capRoot, capLp);
+            Config.setVdBallPos(capLp.x, capLp.y);
+        }
+        if (wasOpen && !open) {
+            expand(false);
+        }
+    }
+
+    private FrameLayout buildPip(Kona.P p) {
+        FrameLayout root = new FrameLayout(ctx);
+        int bg = p.dark ? p.surfaceLow : p.surfaceHigh;
+        root.setBackground(Kit.gd(12, bg, ctx));
+        root.setClipToOutline(true);
+
+        image = new ImageView(ctx);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        root.addView(image, new FrameLayout.LayoutParams(-1, -1));
+
+        int cs = dp(28);
+
+        View tl = resizeCorner(true, true);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(cs, cs);
+        tlp.gravity = Gravity.TOP | Gravity.START;
+        root.addView(tl, tlp);
+
+        View tr = resizeCorner(true, false);
+        FrameLayout.LayoutParams trp = new FrameLayout.LayoutParams(cs, cs);
+        trp.gravity = Gravity.TOP | Gravity.END;
+        root.addView(tr, trp);
+
+        View bl = resizeCorner(false, true);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(cs, cs);
+        blp.gravity = Gravity.BOTTOM | Gravity.START;
+        root.addView(bl, blp);
+
+        View br = resizeCorner(false, false);
+        FrameLayout.LayoutParams brp = new FrameLayout.LayoutParams(cs, cs);
+        brp.gravity = Gravity.BOTTOM | Gravity.END;
+        root.addView(br, brp);
+
+        Handle handle = new Handle(ctx);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(dp(84), dp(28));
+        hlp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        hlp.topMargin = dp(2);
+        handle.setOnTouchListener(new MoveTouch(handle));
+        root.addView(handle, hlp);
+
+        TextView close = Kit.text(ctx, "\u00D7", 14f, 0xFFFFFFFF, true);
+        close.setGravity(Gravity.CENTER);
+        close.setIncludeFontPadding(false);
+        close.setBackground(Kit.oval(0x6B000000));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        clp.gravity = Gravity.TOP | Gravity.END;
+        clp.setMargins(0, dp(8), dp(8), 0);
+        root.addView(close, clp);
+        Kit.click(close, new Runnable() {
             public void run() {
-                boolean toLand = !VdMgr.isLandscape();
-                String r;
-                try {
-                    r = VdMgr.rotate(toLand);
-                } catch (Throwable t) {
-                    r = "FAIL " + t;
-                }
-                Log.add("旋转屏幕 " + r);
-                ui.post(new Runnable() {
-                    public void run() {
-                        rotBusy = false;
-                        afterRotate();
-                    }
-                });
+                collapse();
             }
-        }, "vd-rot").start();
+        });
+
+        root.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent e) {
+                return true;
+            }
+        });
+        return root;
+    }
+
+    private View resizeCorner(boolean top, boolean left) {
+        View v = new View(ctx);
+        v.setClickable(true);
+        v.setContentDescription("缩放小窗");
+        v.setOnTouchListener(new ResizeTouch(top, left));
+        return v;
+    }
+
+    private void push(View v, WindowManager.LayoutParams lp) {
+        try {
+            if (v != null && lp != null && v.getParent() != null) {
+                wm.updateViewLayout(v, lp);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private final class ResizeTouch implements View.OnTouchListener {
+        private final boolean top;
+        private final boolean left;
+        private float sx;
+        private float sy;
+        private int x0;
+        private int y0;
+        private int w0;
+        private int h0;
+
+        private int activeId = -1;
+
+        ResizeTouch(boolean top, boolean left) {
+            this.top = top;
+            this.left = left;
+        }
+
+        public boolean onTouch(View v, MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                if (pipLp == null) {
+                    return true;
+                }
+                activeId = e.getPointerId(0);
+                sx = e.getRawX();
+                sy = e.getRawY();
+                x0 = pipLp.x;
+                y0 = pipLp.y;
+                w0 = pipLp.width;
+                h0 = pipLp.height;
+                return true;
+            }
+            if (a == MotionEvent.ACTION_POINTER_UP) {
+                if (activeId == e.getPointerId(e.getActionIndex())) {
+                    activeId = -1;
+                }
+                return true;
+            }
+            if (a == MotionEvent.ACTION_MOVE && pipLp != null) {
+                int idx = activeId < 0 ? -1 : e.findPointerIndex(activeId);
+                if (idx < 0) {
+                    return true;
+                }
+                float dx = e.getRawX(idx) - sx;
+                float dy = e.getRawY(idx) - sy;
+                boolean horizontal = Math.abs(dx) >= Math.abs(dy);
+                float primary = horizontal ? dx : dy;
+                boolean grow;
+                if (!top && !left) {
+                    grow = primary > 0;
+                } else if (!top) {
+                    grow = horizontal ? primary < 0 : primary > 0;
+                } else if (!left) {
+                    grow = horizontal ? primary > 0 : primary < 0;
+                } else {
+                    grow = primary < 0;
+                }
+                int delta = Math.round(Math.abs(primary));
+                int minW = dp(MIN_W_DP);
+                int minH = Math.max(1, Math.round(minW * aspect));
+                int newW = Math.max(minW, w0 + (grow ? delta : -delta));
+                int newH = Math.round(newW * aspect);
+                int nx = x0;
+                int ny = y0;
+                if (left) {
+                    nx = x0 + (w0 - newW);
+                }
+                if (top) {
+                    ny = y0 + (h0 - newH);
+                }
+                if (nx < 0) {
+                    newW = Math.max(minW, newW + nx);
+                    newH = Math.round(newW * aspect);
+                    if (top) {
+                        ny = y0 + (h0 - newH);
+                    }
+                    nx = 0;
+                }
+                if (nx + newW > scrW) {
+                    newW = Math.max(minW, scrW - nx);
+                    newH = Math.round(newW * aspect);
+                    if (top) {
+                        ny = y0 + (h0 - newH);
+                    }
+                }
+                if (ny < 0) {
+                    newH = Math.max(minH, newH + ny);
+                    newW = Math.max(minW, Math.round(newH / aspect));
+                    if (left) {
+                        nx = x0 + (w0 - newW);
+                    }
+                    ny = 0;
+                }
+                if (ny + newH > scrH) {
+                    newH = Math.max(minH, scrH - ny);
+                    newW = Math.max(minW, Math.round(newH / aspect));
+                    if (left) {
+                        nx = x0 + (w0 - newW);
+                    }
+                }
+                int fx = clamp(nx, 0, Math.max(0, scrW - newW));
+                int fy = clamp(ny, 0, Math.max(0, scrH - newH));
+                if (newW != pipLp.width || newH != pipLp.height
+                        || fx != pipLp.x || fy != pipLp.y) {
+                    pipLp.width = newW;
+                    pipLp.height = newH;
+                    pipLp.x = fx;
+                    pipLp.y = fy;
+                    push(pipRoot, pipLp);
+                }
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                activeId = -1;
+                return true;
+            }
+            return true;
+        }
+    }
+
+    private final class Handle extends View {
+
+        private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rc = new RectF();
+        private boolean active;
+
+        Handle(Context c) {
+            super(c);
+            setClickable(true);
+            setContentDescription("拖动移动小窗");
+        }
+
+        void setActive(boolean on) {
+            if (active == on) {
+                return;
+            }
+            active = on;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas cv) {
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float cw = dp(40);
+            float ch = dp(14);
+            rc.set(cx - cw / 2f, cy - ch / 2f, cx + cw / 2f, cy + ch / 2f);
+            pt.setStyle(Paint.Style.FILL);
+            pt.setColor(active ? 0x8C000000 : 0x59000000);
+            cv.drawRoundRect(rc, ch / 2f, ch / 2f, pt);
+            float bw = dp(24);
+            float bh = dp(3);
+            rc.set(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f);
+            pt.setColor(0xFFFFFFFF);
+            cv.drawRoundRect(rc, bh / 2f, bh / 2f, pt);
+        }
+    }
+
+    private final class MoveTouch implements View.OnTouchListener {
+
+        private final Handle handle;
+        private int activeId = -1;
+        private float sx;
+        private float sy;
+        private int x0;
+        private int y0;
+
+        MoveTouch(Handle h) {
+            handle = h;
+        }
+
+        public boolean onTouch(View v, MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                if (pipLp == null) {
+                    return true;
+                }
+                activeId = e.getPointerId(0);
+                sx = e.getRawX();
+                sy = e.getRawY();
+                x0 = pipLp.x;
+                y0 = pipLp.y;
+                handle.setActive(true);
+                return true;
+            }
+            if (a == MotionEvent.ACTION_MOVE && pipLp != null) {
+                int idx = activeId < 0 ? -1 : e.findPointerIndex(activeId);
+                if (idx < 0) {
+                    return true;
+                }
+                int dx = Math.round(e.getRawX(idx) - sx);
+                int dy = Math.round(e.getRawY(idx) - sy);
+                int nx = clamp(x0 + dx, 0, Math.max(0, scrW - pipLp.width));
+                int ny = clamp(y0 + dy, 0, Math.max(0, scrH - pipLp.height));
+                if (nx != pipLp.x || ny != pipLp.y) {
+                    pipLp.x = nx;
+                    pipLp.y = ny;
+                    push(pipRoot, pipLp);
+                }
+                return true;
+            }
+            if (a == MotionEvent.ACTION_POINTER_UP) {
+                if (activeId == e.getPointerId(e.getActionIndex())) {
+                    activeId = -1;
+                }
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                activeId = -1;
+                handle.setActive(false);
+                return true;
+            }
+            return true;
+        }
     }
 
     private void syncAspect(float pa) {
-        if (pa <= 0.05f || root == null) {
+        if (pa <= 0.05f) {
             return;
         }
         if (Math.abs(pa - lastPreviewAspect) < 0.02f) {
@@ -388,454 +818,22 @@ public class VdWin {
             return;
         }
         aspect = pa;
-        syncConfigSize();
-        if (open) {
-            customSize = false;
-            applyOpenSize();
-            push();
-            Config.setVdBallPos(lp.x, lp.y);
-        }
-        if (badge != null) {
-            badge.setText(aspect >= 1f ? "竖" : "横");
+        if (open && pipRoot != null && pipLp != null) {
+            int w = pipLp.width;
+            int h = Math.round(w * aspect);
+            int capH = Math.round(scrH * 0.62f);
+            if (h > capH) {
+                h = capH;
+                w = Math.max(dp(MIN_W_DP), Math.round(h / aspect));
+                h = Math.round(w * aspect);
+            }
+            pipLp.width = w;
+            pipLp.height = h;
+            pipLp.x = clamp(pipLp.x, 0, Math.max(0, scrW - w));
+            pipLp.y = clamp(pipLp.y, 0, Math.max(0, scrH - h));
+            push(pipRoot, pipLp);
         }
         Log.add("屏幕方向已同步 " + (aspect >= 1f ? "竖屏" : "横屏"));
-    }
-
-    private int openWidth() {
-        if (aspect >= 1f) {
-            return dp(OPEN_DP);
-        }
-        return Math.min(dp(OPEN_DP_LAND), Math.round(scrW * 0.88f));
-    }
-
-    private void fitOpenSize() {
-        if (aspect <= 0.05f) {
-            lp.width = dp(OPEN_DP);
-            lp.height = dp(OPEN_DP);
-            return;
-        }
-        int w = openWidth();
-        int h = Math.round(w * aspect);
-        int capH = Math.round(scrH * 0.62f);
-        if (h > capH) {
-            h = capH;
-            w = Math.round(h / aspect);
-        }
-        if (w > scrW - dp(16)) {
-            w = scrW - dp(16);
-            h = Math.round(w * aspect);
-        }
-        lp.width = Math.max(dp(120), w);
-        lp.height = Math.max(dp(72), h);
-    }
-
-    private void applyOpenSize() {
-        int cx = lp.x + lp.width / 2;
-        int cy = lp.y + lp.height / 2;
-        if (customSize) {
-            int nh = Math.round(lp.width * aspect);
-            int capH = scrH - dp(40);
-            if (nh > capH) {
-                nh = capH;
-                lp.width = Math.round(nh / aspect);
-            }
-            lp.height = nh;
-        } else {
-            fitOpenSize();
-        }
-        lp.x = clamp(cx - lp.width / 2, 0, Math.max(0, scrW - lp.width));
-        lp.y = clamp(cy - lp.height / 2, 0, Math.max(0, scrH - lp.height));
-    }
-
-    private void syncConfigSize() {
-        int w = Config.getVdW();
-        int h = Config.getVdH();
-        if (w <= 0 || h <= 0) {
-            return;
-        }
-        int longSide = Math.max(w, h);
-        int shortSide = Math.min(w, h);
-        if (aspect >= 1f) {
-            Config.setVdW(shortSide);
-            Config.setVdH(longSide);
-            Config.setVdOrient(0);
-        } else {
-            Config.setVdW(longSide);
-            Config.setVdH(shortSide);
-            Config.setVdOrient(1);
-        }
-    }
-
-    private void afterRotate() {
-        recomputeAspect();
-        lastPreviewAspect = aspect;
-        if (root == null) {
-            return;
-        }
-        if (open) {
-            customSize = false;
-            applyOpenSize();
-        } else {
-            int d = dp(BALL_DP);
-            lp.width = d;
-            lp.height = d;
-        }
-        applyMode();
-        push();
-        Config.setVdBallPos(lp.x, lp.y);
-    }
-
-    private void applyMode() {
-        if (body == null) {
-            return;
-        }
-        if (open) {
-            body.setBackground(bgOpen());
-            if (image != null) {
-                image.setVisibility(View.VISIBLE);
-            }
-            if (badge != null) {
-                badge.setVisibility(View.VISIBLE);
-            }
-            if (btn != null) {
-                btn.setVisibility(View.VISIBLE);
-            }
-            if (rot != null) {
-                rot.setVisibility(View.VISIBLE);
-            }
-            if (badge != null) {
-                badge.setText(aspect >= 1f ? "竖" : "横");
-            }
-        } else {
-            body.setBackground(bgBall());
-            if (image != null) {
-                image.setVisibility(View.GONE);
-            }
-            if (badge != null) {
-                badge.setVisibility(View.GONE);
-            }
-            if (btn != null) {
-                btn.setVisibility(View.GONE);
-            }
-            if (rot != null) {
-                rot.setVisibility(View.GONE);
-            }
-        }
-    }
-
-    private GradientDrawable bgOpen() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xF01A1A1A);
-        g.setCornerRadius(dp(10));
-        g.setStroke(dp(2), 0xFF3DDC84);
-        return g;
-    }
-
-    private GradientDrawable bgBall() {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xE62E7D32);
-        g.setStroke(dp(2), 0xFF3DDC84);
-        return g;
-    }
-
-    private void expand() {
-        if (open || root == null) {
-            return;
-        }
-        open = true;
-        Config.setVdBallOpen(true);
-        customSize = false;
-        applyOpenSize();
-        push();
-        applyMode();
-        startPoll();
-    }
-
-    private void collapse() {
-        if (!open || root == null) {
-            return;
-        }
-        open = false;
-        Config.setVdBallOpen(false);
-        int d = dp(BALL_DP);
-        int cx = lp.x + lp.width / 2;
-        int cy = lp.y + lp.height / 2;
-        lp.width = d;
-        lp.height = d;
-        lp.x = clamp(cx - d / 2, 0, Math.max(0, scrW - d));
-        lp.y = clamp(cy - d / 2, 0, Math.max(0, scrH - d));
-        push();
-        applyMode();
-        pollGen++;
-    }
-
-    private float[] contentToDevice(float vx, float vy) {
-        ImageView iv = image;
-        if (iv == null) {
-            return null;
-        }
-        android.graphics.drawable.Drawable d = iv.getDrawable();
-        if (!(d instanceof android.graphics.drawable.BitmapDrawable)) {
-            return null;
-        }
-        Bitmap bmp = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
-        if (bmp == null || bmp.isRecycled()) {
-            return null;
-        }
-        int iw = iv.getWidth();
-        int ih = iv.getHeight();
-        int bw = bmp.getWidth();
-        int bh = bmp.getHeight();
-        if (iw <= 0 || ih <= 0 || bw <= 0 || bh <= 0) {
-            return null;
-        }
-        float sc = Math.min(iw / (float) bw, ih / (float) bh);
-        float dw = bw * sc;
-        float dh = bh * sc;
-        float ox = (iw - dw) / 2f;
-        float oy = (ih - dh) / 2f;
-        if (vx < ox || vx > ox + dw || vy < oy || vy > oy + dh) {
-            return null;
-        }
-        int devW = Config.getVdW();
-        int devH = Config.getVdH();
-        if (devW <= 0 || devH <= 0) {
-            return null;
-        }
-        float px = (vx - ox) / sc;
-        float py = (vy - oy) / sc;
-        return new float[]{px * devW / bw, py * devH / bh};
-    }
-
-    private void post(Runnable a) {
-        try {
-            TOUCH.execute(a);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void injectDown(float dx, float dy) {
-        final int x = Math.round(dx);
-        final int y = Math.round(dy);
-        post(new Runnable() {
-            public void run() {
-                try {
-                    String r = VdMgr.touchDown(x, y);
-                    if (!r.startsWith("OK")) {
-                        Log.add("手触 down 失败 " + r);
-                    }
-                } catch (Throwable t) {
-                    Log.add("手触异常 " + t);
-                }
-            }
-        });
-    }
-
-    private boolean moveWarned;
-
-    private void injectMove(float dx, float dy) {
-        final int x = Math.round(dx);
-        final int y = Math.round(dy);
-        post(new Runnable() {
-            public void run() {
-                try {
-                    String r = VdMgr.touchMove(x, y);
-                    if (!r.startsWith("OK") && !moveWarned) {
-                        moveWarned = true;
-                        Log.add("手触 move 失败 " + r);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-        });
-    }
-
-    private void injectUp(float dx, float dy) {
-        final int x = Math.round(dx);
-        final int y = Math.round(dy);
-        post(new Runnable() {
-            public void run() {
-                try {
-                    String r = VdMgr.touchUp(x, y);
-                    if (!r.startsWith("OK")) {
-                        Log.add("手触 up 失败 " + r);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-        });
-    }
-
-    private boolean handle(MotionEvent e) {
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downRawX = e.getRawX();
-                downRawY = e.getRawY();
-                startX = lp.x;
-                startY = lp.y;
-                startW = lp.width;
-                startH = lp.height;
-                pinching = false;
-                twoFinger = false;
-                moved = false;
-                contentTouch = false;
-                if (open && image != null) {
-                    float[] p = contentToDevice(e.getX() - image.getLeft(),
-                            e.getY() - image.getTop());
-                    if (p != null) {
-                        contentTouch = true;
-                        lastContentX = p[0];
-                        lastContentY = p[1];
-                        pendingDown = true;
-                        lastMoveAt = 0L;
-                        injectDown(p[0], p[1]);
-                    }
-                }
-                return true;
-
-            case MotionEvent.ACTION_POINTER_DOWN:
-                if (open && e.getPointerCount() >= 2) {
-                    if (pendingDown) {
-                        pendingDown = false;
-                        injectUp(lastContentX, lastContentY);
-                    }
-                    twoFinger = true;
-                    contentTouch = false;
-                    pinching = false;
-                    startDist = spacing(e);
-                    startW = lp.width;
-                    startH = lp.height;
-                    downRawX = e.getRawX();
-                    downRawY = e.getRawY();
-                    startX = lp.x;
-                    startY = lp.y;
-                }
-                return true;
-
-            case MotionEvent.ACTION_MOVE:
-                if (twoFinger && e.getPointerCount() >= 2) {
-                    float d = spacing(e);
-                    if (!pinching && Math.abs(d - startDist) > dp(14)) {
-                        pinching = true;
-                    }
-                    if (pinching && startDist > 10f) {
-                        resize(startW, d / startDist);
-                    } else {
-                        lp.x = clamp(startX + (int) (e.getRawX() - downRawX), 0,
-                                Math.max(0, scrW - lp.width));
-                        lp.y = clamp(startY + (int) (e.getRawY() - downRawY), 0,
-                                Math.max(0, scrH - lp.height));
-                        push();
-                    }
-                } else if (contentTouch && image != null) {
-                    float dx = e.getRawX() - downRawX;
-                    float dy = e.getRawY() - downRawY;
-                    if (Math.abs(dx) > dp(TAP_SLOP_DP) || Math.abs(dy) > dp(TAP_SLOP_DP)) {
-                        moved = true;
-                    }
-                    float[] p = contentToDevice(e.getX() - image.getLeft(),
-                            e.getY() - image.getTop());
-                    if (p != null) {
-                        lastContentX = p[0];
-                        lastContentY = p[1];
-                        long now = SystemClock.uptimeMillis();
-                        if (now - lastMoveAt >= MOVE_GAP) {
-                            lastMoveAt = now;
-                            injectMove(p[0], p[1]);
-                        }
-                    }
-                } else {
-                    float dx = e.getRawX() - downRawX;
-                    float dy = e.getRawY() - downRawY;
-                    if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) {
-                        moved = true;
-                    }
-                    lp.x = clamp(startX + (int) dx, 0,
-                            Math.max(0, scrW - lp.width));
-                    lp.y = clamp(startY + (int) dy, 0,
-                            Math.max(0, scrH - lp.height));
-                    push();
-                }
-                return true;
-
-            case MotionEvent.ACTION_POINTER_UP:
-                pinching = false;
-                twoFinger = false;
-                downRawX = e.getRawX();
-                downRawY = e.getRawY();
-                startX = lp.x;
-                startY = lp.y;
-                return true;
-
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                boolean wasPinch = pinching || twoFinger;
-                pinching = false;
-                twoFinger = false;
-                Config.setVdBallPos(lp.x, lp.y);
-                if (!open) {
-                    if (!moved) {
-                        expand();
-                    }
-                    return true;
-                }
-                if (contentTouch && !wasPinch && pendingDown) {
-                    float[] p = null;
-                    if (image != null) {
-                        p = contentToDevice(e.getX() - image.getLeft(),
-                                e.getY() - image.getTop());
-                    }
-                    if (p == null) {
-                        p = new float[]{lastContentX, lastContentY};
-                    }
-                    lastContentX = p[0];
-                    lastContentY = p[1];
-                    pendingDown = false;
-                    injectUp(p[0], p[1]);
-                }
-                contentTouch = false;
-                return true;
-
-            default:
-                return false;
-        }
-    }
-
-    private void resize(int baseW, float k) {
-        customSize = true;
-        int nw = Math.round(baseW * k);
-        nw = clamp(nw, dp(140), Math.min(dp(520), scrW));
-        int nh = Math.round(nw * aspect);
-        if (nh > scrH - dp(40)) {
-            nh = scrH - dp(40);
-            nw = Math.round(nh / aspect);
-        }
-        int cx = lp.x + lp.width / 2;
-        int cy = lp.y + lp.height / 2;
-        lp.width = nw;
-        lp.height = nh;
-        lp.x = clamp(cx - nw / 2, 0, Math.max(0, scrW - nw));
-        lp.y = clamp(cy - nh / 2, 0, Math.max(0, scrH - nh));
-        push();
-    }
-
-    private void push() {
-        try {
-            if (root != null && root.getParent() != null) {
-                wm.updateViewLayout(root, lp);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static float spacing(MotionEvent e) {
-        if (e.getPointerCount() < 2) {
-            return 0f;
-        }
-        float dx = e.getX(0) - e.getX(1);
-        float dy = e.getY(0) - e.getY(1);
-        return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
     private void startPoll() {
@@ -906,7 +904,8 @@ public class VdWin {
             }
             return;
         }
-        final Bitmap old = (Bitmap) iv.getTag();
+        final Bitmap old = (iv.getTag() instanceof Bitmap)
+                ? (Bitmap) iv.getTag() : null;
         iv.setImageBitmap(bmp);
         iv.setTag(bmp);
         if (old != null && old != bmp) {
@@ -919,19 +918,5 @@ public class VdWin {
                 }
             }, 250L);
         }
-    }
-
-    private int dp(int v) {
-        return Math.round(v * ctx.getResources().getDisplayMetrics().density);
-    }
-
-    private static int clamp(int v, int lo, int hi) {
-        if (v < lo) {
-            return lo;
-        }
-        if (v > hi) {
-            return hi;
-        }
-        return v;
     }
 }

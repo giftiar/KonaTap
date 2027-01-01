@@ -17,23 +17,24 @@
 
 package com.mcpmate.bridge;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.CompoundButton;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
-
-import android.app.Activity;
-
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 
@@ -43,99 +44,686 @@ public class MainActivity extends Activity {
         void run();
     }
 
-    private MaterialSwitch swEnable;
-    private TextView tvStatus;
-    private TextView tvUrls;
-    private TextView tvLog;
-    private TextView tvCrash;
-
-    private boolean loading = true;
-    private boolean uiReady = false;
-    private boolean pendingCheck = false;
-    private androidx.appcompat.app.AlertDialog orientDialog;
+    private ScrollView scroll;
+    private LinearLayout box;
+    private boolean loading;
+    private String lastSig;
+    private boolean readinessOpen = true;
+    private boolean logOpen = false;
+    private LinearLayout logBody;
+    private ImageView logChev;
+    private LinearLayout readyBody;
+    private ImageView readyChev;
 
     @Override
     protected void onCreate(Bundle b) {
-        Theme2.apply(this);
         super.onCreate(b);
         try {
             Config.init(this);
-        } catch (Throwable t) {
-            Log.add("配置初始化失败: " + t);
+        } catch (Throwable ignored) {
         }
         try {
-            if (!Config.isAgreed()) {
-                showAgreement();
-                return;
-            }
-            if (!Config.isModePicked()) {
-                chooseMode();
-                return;
-            }
             if (!Setup.done(this)) {
                 goOnboard();
                 return;
             }
-            initUi();
-            enforcePermissions();
+            buildRoot();
+            render();
+            enforce();
         } catch (Throwable t) {
             Log.add("启动异常: " + t);
-            toast("启动异常: " + t);
+            Kit.toast(this, "启动异常: " + t);
         }
     }
 
-    private void chooseMode() {
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("选择工作模式")
-                .setMessage("普通模式：用无障碍操作当前屏幕。\n\n"
-                        + "虚拟屏模式：在独立虚拟屏上运行，需要 Shizuku，"
-                        + "不占用你的屏幕，也不需要无障碍。")
-                .setCancelable(false)
-                .setPositiveButton("虚拟屏模式",
-                        new android.content.DialogInterface.OnClickListener() {
-                            public void onClick(android.content.DialogInterface d, int w) {
-                                Config.setVdMode(true);
-                                afterMode();
-                            }
-                        })
-                .setNegativeButton("普通模式",
-                        new android.content.DialogInterface.OnClickListener() {
-                            public void onClick(android.content.DialogInterface d, int w) {
-                                Config.setVdMode(false);
-                                afterMode();
-                            }
-                        })
-                .setNeutralButton("退出",
-                        new android.content.DialogInterface.OnClickListener() {
-                            public void onClick(android.content.DialogInterface d, int w) {
-                                finishAffinity();
-                            }
-                        })
-                .show();
-    }
-
-    private void afterMode() {
-        Setup.reset(this);
-        goOnboard();
-    }
-
-    private void goOnboard() {
+    @Override
+    protected void onResume() {
+        super.onResume();
         try {
-            startActivity(new Intent(MainActivity.this, OnboardActivity.class));
+            if (box == null) {
+                return;
+            }
+            if (sig().equals(lastSig)) {
+                return;
+            }
+            render();
         } catch (Throwable t) {
-            Log.add("无法打开引导页: " + t);
+            Log.add("onResume 异常: " + t);
         }
-        finish();
     }
 
-    private void enforcePermissions() {
-        StopBar.setSmall(Config.isVdMode());
-        if (!BridgeService.Settings0.canOverlay(this)) {
-            showOverlayGate();
+    private String sig() {
+        return Kona.index() + "|" + Config.getAppearance()
+                + "|" + (BridgeService.running ? 1 : 0)
+                + "|" + (Config.isPaused() ? 1 : 0)
+                + "|" + (Config.isVdMode() ? 1 : 0)
+                + "|" + Config.getToken()
+                + "|" + Config.getPortLocal() + "|" + Config.getPortLan()
+                + "|" + (Config.isLan() ? 1 : 0)
+                + "|" + (Ui.ready() ? 1 : 0)
+                + "|" + (VdMgr.hasPerm() ? 1 : 0)
+                + "|" + (compatOn() ? 1 : 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        try {
+            if (box != null) {
+                render();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void buildRoot() {
+        Kona.P p = Kona.cur(this);
+        try {
+            getWindow().setBackgroundDrawable(new ColorDrawable(p.surface));
+        } catch (Throwable ignored) {
+        }
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        box = Kit.vbox(this);
+        box.setPadding(Kit.dp(this, 18), Kit.dp(this, 8),
+                Kit.dp(this, 18), Kit.dp(this, 88));
+        scroll.addView(box, new FrameLayout.LayoutParams(-1, -2));
+        setContentView(scroll);
+    }
+
+    private void render() {
+        if (box == null) {
+            return;
+        }
+        Kona.P p = Kona.cur(this);
+        Kit.bars(this, p);
+        try {
+            getWindow().setBackgroundDrawable(new ColorDrawable(p.surface));
+        } catch (Throwable ignored) {
+        }
+        final int sy = scroll.getScrollY();
+        box.removeAllViews();
+        try {
+            box.addView(header(p), Kit.lp(this, -1, -2));
+            box.addView(heroCard(p), Kit.lp(this, -1, -2, 0, 20, 0, 0));
+            box.addView(section(p, "运行模式"), Kit.lp(this, -1, -2, 0, 20, 0, 8));
+            box.addView(modeSwitch(p), Kit.lp(this, -1, -2));
+            box.addView(readiness(p), Kit.lp(this, -1, -2, 0, 14, 0, 0));
+            box.addView(section(p, "连接"), Kit.lp(this, -1, -2, 0, 22, 0, 8));
+            box.addView(connCard(p), Kit.lp(this, -1, -2));
+            box.addView(section(p, "运行日志"), Kit.lp(this, -1, -2, 0, 22, 0, 8));
+            box.addView(logCard(p), Kit.lp(this, -1, -2));
+        } catch (Throwable t) {
+            Log.add("渲染异常: " + t);
+        }
+        lastSig = sig();
+        scroll.post(new Runnable() {
+            public void run() {
+                scroll.scrollTo(0, sy);
+            }
+        });
+    }
+
+    private void later(final int ms) {
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    new Runnable() {
+                        public void run() {
+                            render();
+                        }
+                    }, ms);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private TextView section(Kona.P p, String s) {
+        TextView t = Kit.text(this, s, 11.5f, p.onSurfaceVar, true);
+        t.setPadding(Kit.dp(this, 4), 0, Kit.dp(this, 4), 0);
+        t.setLetterSpacing(0.03f);
+        return t;
+    }
+
+    private View iconButton(int res, Kona.P p, boolean surface, final Act act) {
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable bg = surface
+                ? Kit.ovalRing(p.surfaceLowest, p.outline, 1, this)
+                : Kit.oval(0x00000000);
+        Kit.rippleBg(f, bg, Kit.alphaOf(p.onSurface, 0.08f));
+        if (surface) {
+            Kit.shadow(f, 1);
+        }
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setImageTintList(ColorStateList.valueOf(p.onSurface));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                Kit.dp(this, 18), Kit.dp(this, 18));
+        lp.gravity = Gravity.CENTER;
+        f.addView(iv, lp);
+        Kit.click(f, new Runnable() {
+            public void run() {
+                act.run();
+            }
+        });
+        return f;
+    }
+
+    private View header(Kona.P p) {
+        LinearLayout row = Kit.hbox(this);
+
+        LinearLayout brand = Kit.hbox(this);
+        FrameLayout mark = new FrameLayout(this);
+        mark.setBackground(Kit.gd(12, p.primary, this));
+        ImageView mi = new ImageView(this);
+        mi.setImageResource(R.drawable.ic_brand);
+        mi.setImageTintList(ColorStateList.valueOf(p.onPrimary));
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                Kit.dp(this, 20), Kit.dp(this, 20));
+        mlp.gravity = Gravity.CENTER;
+        mark.addView(mi, mlp);
+        brand.addView(mark, Kit.lp(this, 38, 38, 0, 0, 11, 0));
+
+        brand.addView(Kit.text(this, Config.getName(), 21f, p.onSurface, true),
+                Kit.lp(this, -2, -2));
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2);
+        blp.weight = 1;
+        row.addView(brand, blp);
+
+        row.addView(iconButton(R.drawable.ic_theme, p, true, new Act() {
+            public void run() {
+                ThemeSheet.open(MainActivity.this, new Runnable() {
+                    public void run() {
+                        render();
+                    }
+                });
+            }
+        }), Kit.lp(this, 40, 40, 0, 0, 8, 0));
+
+        row.addView(iconButton(R.drawable.ic_gear, p, true, new Act() {
+            public void run() {
+                try {
+                    startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                } catch (Throwable t) {
+                    Kit.toast(MainActivity.this, "无法跳转至设置");
+                }
+            }
+        }), Kit.lp(this, 40, 40));
+
+        row.setPadding(Kit.dp(this, 2), Kit.dp(this, 8), Kit.dp(this, 2), Kit.dp(this, 18));
+        return row;
+    }
+
+    private View heroCard(Kona.P p) {
+        boolean running = BridgeService.running;
+        boolean paused = Config.isPaused();
+
+        LinearLayout card = Kit.vbox(this);
+        card.setBackground(Kit.gdStroke(28, p.surfaceLowest, p.outline, 1, this));
+        card.setPadding(Kit.dp(this, 20), Kit.dp(this, 22),
+                Kit.dp(this, 20), Kit.dp(this, 18));
+        Kit.shadow(card, 1);
+
+        LinearLayout st = Kit.hbox(this);
+        View dot = new View(this);
+        GradientDrawable d;
+        if (running && !paused) {
+            d = Kit.ovalRing(p.primary, p.primaryContainer, 3, this);
+        } else if (running) {
+            d = Kit.ovalRing(p.onSurfaceVar, p.surfaceHigh, 3, this);
+        } else {
+            d = Kit.oval(Kit.alphaOf(p.onSurfaceVar, 0.32f));
+        }
+        dot.setBackground(d);
+        st.addView(dot, Kit.lp(this, 14, 14, 0, 0, 10, 0));
+
+        String status;
+        String title;
+        String hint;
+        if (!running) {
+            status = "MCP 服务未启动";
+            title = "已停止";
+            hint = "开启右侧开关以启动本地 MCP 服务";
+        } else if (paused) {
+            status = "急停拦截中";
+            title = "已暂停";
+            hint = "AI 非只读操作已拦截，点击悬浮急停球或通知恢复";
+        } else {
+            status = "MCP 服务运行中";
+            title = "运行中";
+            hint = Config.isVdMode()
+                    ? "虚拟屏已就绪"
+                    : "无障碍已就绪 · 等待 AI 发起操作";
+        }
+
+        st.addView(Kit.text(this, status, 12.5f,
+                        running && !paused ? p.onSurface : p.onSurfaceVar, true),
+                Kit.lp(this, -2, -2));
+        card.addView(st, Kit.lp(this, -1, -2));
+
+        card.addView(Kit.text(this, title, 25f, p.onSurface, true),
+                Kit.lp(this, -1, -2, 0, 14, 0, 6));
+
+        TextView h = Kit.text(this, hint, 12.5f, p.onSurfaceVar);
+        h.setLineSpacing(Kit.dp(this, 4), 1f);
+        card.addView(h, Kit.lp(this, -1, -2, 0, 0, 0, 16));
+
+        card.addView(Kit.line(this, p.outline), Kit.lp(this, -1, 1, 0, 0, 0, 14));
+
+        LinearLayout swRow = Kit.hbox(this);
+        TextView lbl = Kit.text(this, "启用本地 MCP 服务", 13.5f, p.onSurface, true);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, -2);
+        llp.weight = 1;
+        swRow.addView(lbl, llp);
+
+        Kit.KSwitch sw = new Kit.KSwitch(this, p);
+        sw.setCheckedSilent(running);
+        sw.setOnChange(new Kit.KSwitch.OnChange() {
+            public void onChanged(boolean checked) {
+                if (loading) {
+                    return;
+                }
+                onToggleService(checked);
+            }
+        });
+        swRow.addView(sw, Kit.lp(this, 48, 28));
+        card.addView(swRow, Kit.lp(this, -1, -2));
+        return card;
+    }
+
+    private void onToggleService(boolean on) {
+        if (!on) {
+            Config.setEnabled(false);
+            try {
+                BridgeService.stop(this);
+            } catch (Throwable ignored) {
+            }
+            later(300);
+            return;
+        }
+        if (!Ui.ready()) {
+            Config.setEnabled(false);
+            askA11y();
+            render();
+            return;
+        }
+        if (!StopBar.canDraw(this)) {
+            Config.setEnabled(false);
+            askOverlay();
+            render();
+            return;
+        }
+        Config.setEnabled(true);
+        if (Config.isVdMode()) {
+            askOrient();
+        } else {
+            try {
+                BridgeService.start(this);
+            } catch (Throwable t) {
+                Log.add("启动服务异常: " + t);
+            }
+        }
+        later(400);
+    }
+
+    private void askA11y() {
+        Kona.P p = Kona.cur(this);
+        String body = Config.isVdMode()
+                ? "KonaTap需要Shizuku权限负责创建虚拟屏和操作，无障碍服务负责读取节点。"
+                : "KonaTap 需要无障碍服务以读取屏幕内容并执行操作。";
+        Kit.modal(this, p, "请开启无障碍权限", body,
+                new String[]{"取消", "去开启"}, new int[]{0, 1},
+                new Kit.OnModal() {
+                    public void onPick(int i) {
+                        if (i == 1) {
+                            openA11y();
+                        }
+                    }
+                });
+    }
+
+    private void askOverlay() {
+        Kona.P p = Kona.cur(this);
+        Kit.modal(this, p, "请开启显示在其他应用上层权限",
+                "急停悬浮球是必需的紧急停止入口，未开启时无法使用本应用。",
+                new String[]{"取消", "去授权"}, new int[]{0, 1},
+                new Kit.OnModal() {
+                    public void onPick(int i) {
+                        if (i == 1) {
+                            openOverlay();
+                        } else {
+                            finishAffinity();
+                        }
+                    }
+                });
+    }
+
+    private View modeSwitch(Kona.P p) {
+        Seg seg = new Seg(this, new String[]{"标准模式", "虚拟屏模式"},
+                new int[]{R.drawable.ic_phone, R.drawable.ic_vscreen},
+                Config.isVdMode() ? 1 : 0, 13.5f, 13);
+        seg.setBackground(Kit.gdStroke(20, p.surfaceLow, p.outline, 1, this));
+        seg.setStyle(p.primaryContainer, p.outline, p.onPrimaryContainer,
+                p.onSurfaceVar, p.onPrimaryContainer, p.onSurfaceVar);
+        seg.setOnPick(new Seg.OnPick() {
+            public void onPick(int i) {
+                boolean vd = i == 1;
+                if (vd == Config.isVdMode()) {
+                    return;
+                }
+                Config.setVdMode(vd);
+                try {
+                    BridgeService.applyMode(MainActivity.this);
+                } catch (Throwable ignored) {
+                }
+                Kit.toast(MainActivity.this, "已切换，MCP 服务需重启");
+                render();
+            }
+        });
+        return seg;
+    }
+
+    private boolean compatOn() {
+        try {
+            return com.google.android.accessibility.selecttospeak.SelectToSpeakService
+                    .isEnabled(this);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private View readiness(Kona.P p) {
+        boolean a11y = Ui.ready();
+        boolean sh = VdMgr.hasPerm();
+        boolean ready = a11y && (!Config.isVdMode() || sh);
+
+        LinearLayout card = Kit.vbox(this);
+        card.setBackground(Kit.gdStroke(20, p.surfaceLowest, p.outline, 1, this));
+
+        LinearLayout head = Kit.hbox(this);
+        head.setPadding(Kit.dp(this, 15), Kit.dp(this, 13),
+                Kit.dp(this, 15), Kit.dp(this, 13));
+
+        ImageView sh1 = new ImageView(this);
+        sh1.setImageResource(R.drawable.ic_shield);
+        sh1.setImageTintList(ColorStateList.valueOf(p.onSurface));
+        head.addView(sh1, Kit.lp(this, 15, 15, 0, 0, 9, 0));
+        head.addView(Kit.text(this, "运行环境", 13f, p.onSurface, true),
+                Kit.lp(this, -2, -2, 0, 0, 9, 0));
+
+        TextView badge = Kit.text(this, ready ? "已就绪" : "需授权", 11f,
+                ready ? p.ok : p.warn, true);
+        badge.setBackground(Kit.pill(ready ? p.okBg : p.warnBg, 0, 0, this));
+        badge.setPadding(Kit.dp(this, 8), Kit.dp(this, 3),
+                Kit.dp(this, 8), Kit.dp(this, 3));
+        head.addView(badge, Kit.lp(this, -2, -2));
+
+        View sp = new View(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
+        slp.weight = 1;
+        head.addView(sp, slp);
+
+        ImageView chev = new ImageView(this);
+        chev.setImageResource(R.drawable.ic_chev_down);
+        chev.setImageTintList(ColorStateList.valueOf(p.onSurfaceVar));
+        chev.setRotation(readinessOpen ? 180f : 0f);
+        head.addView(chev, Kit.lp(this, 15, 15));
+        readyChev = chev;
+
+        Kit.click(head, new Runnable() {
+            public void run() {
+                readinessOpen = !readinessOpen;
+                Kit.expand(readyBody, readyChev, readinessOpen);
+            }
+        });
+        card.addView(head, Kit.lp(this, -1, -2));
+
+        LinearLayout list = Kit.vbox(this);
+        list.setPadding(Kit.dp(this, 12), 0, Kit.dp(this, 12), Kit.dp(this, 12));
+        list.addView(permRow(p, "无障碍服务", "读取节点树与执行点击",
+                a11y, "去开启", "已开启", new Runnable() {
+                    public void run() {
+                        openA11y();
+                    }
+                }), Kit.lp(this, -1, -2));
+        list.addView(permRow(p, "兼容模式", "「KonaTap 兼容模式」辅助",
+                compatOn(), "去开启", "已开启", new Runnable() {
+                    public void run() {
+                        openA11y();
+                        Kit.toast(MainActivity.this, "请开启「KonaTap 兼容模式」");
+                    }
+                }), Kit.lp(this, -1, -2, 0, 6, 0, 0));
+        list.addView(permRow(p, "Shizuku 授权", "虚拟屏建屏与注入必需",
+                sh, "授权", "已授权", new Runnable() {
+                    public void run() {
+                        if (!VdMgr.shizukuAlive()) {
+                            Kit.toast(MainActivity.this, "Shizuku 未运行，请先启动 Shizuku");
+                            return;
+                        }
+                        if (VdMgr.hasPerm()) {
+                            Kit.toast(MainActivity.this, "Shizuku 已授权");
+                            return;
+                        }
+                        VdMgr.requestPerm();
+                    }
+                }), Kit.lp(this, -1, -2, 0, 6, 0, 0));
+        readyBody = list;
+        card.addView(list, Kit.lp(this, -1, -2));
+        if (!readinessOpen) {
+            list.setVisibility(View.GONE);
+        }
+        return card;
+    }
+
+    private View permRow(Kona.P p, String name, String desc, boolean granted,
+                         String off, String on, final Runnable act) {
+        LinearLayout row = Kit.hbox(this);
+        row.setBackground(Kit.gd(14, p.surfaceLow, this));
+        row.setPadding(Kit.dp(this, 11), Kit.dp(this, 10),
+                Kit.dp(this, 11), Kit.dp(this, 10));
+
+        LinearLayout info = Kit.vbox(this);
+        info.addView(Kit.text(this, name, 12.5f, p.onSurface, true),
+                Kit.lp(this, -2, -2));
+        TextView ds = Kit.text(this, desc, 11f, p.onSurfaceVar);
+        ds.setLineSpacing(Kit.dp(this, 3), 1f);
+        info.addView(ds, Kit.lp(this, -2, -2, 0, 2, 0, 0));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2);
+        ilp.weight = 1;
+        row.addView(info, ilp);
+
+        TextView btn = Kit.text(this, granted ? on : off, 11.5f,
+                granted ? p.ok : p.onPrimary, true);
+        btn.setBackground(Kit.pill(granted ? p.okBg : p.primary, 0, 0, this));
+        btn.setPadding(Kit.dp(this, 12), Kit.dp(this, 6),
+                Kit.dp(this, 12), Kit.dp(this, 6));
+        if (!granted) {
+            Kit.click(btn, act);
+        }
+        row.addView(btn, Kit.lp(this, -2, -2));
+        return row;
+    }
+
+    private void connRow(LinearLayout card, Kona.P p, String k, String v, boolean last) {
+        LinearLayout row = Kit.hbox(this);
+        row.setPadding(Kit.dp(this, 15), Kit.dp(this, 11),
+                Kit.dp(this, 15), Kit.dp(this, 11));
+        row.addView(Kit.text(this, k, 12.5f, p.onSurfaceVar),
+                Kit.lp(this, -2, -2, 0, 0, 12, 0));
+        TextView tv = Kit.text(this, v, 11.5f, p.onSurface);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, -2);
+        vlp.weight = 1;
+        tv.setGravity(Gravity.END);
+        row.addView(tv, vlp);
+        card.addView(row, Kit.lp(this, -1, -2));
+        if (!last) {
+            card.addView(Kit.line(this, p.outline), Kit.lp(this, -1, 1, 15, 0, 15, 0));
+        }
+    }
+
+    private String localValue() {
+        int cfg = Config.getPortLocal();
+        if (cfg <= 0) {
+            return "已关闭";
+        }
+        int act = HttpSrv.actualLocalPort();
+        if (act > 0) {
+            return "http://127.0.0.1:" + act + "/mcp";
+        }
+        if (!BridgeService.running) {
+            return "服务未启动 · 端口 " + cfg;
+        }
+        return "未监听 · 端口 " + cfg;
+    }
+
+    private String lanValue() {
+        if (!Config.isLan()) {
+            return "未开启";
+        }
+        int cfg = Config.getPortLan();
+        if (cfg <= 0) {
+            return "已关闭";
+        }
+        String ip = Net.wifiIp();
+        if (ip.length() == 0) {
+            return "未连局域网";
+        }
+        int act = HttpSrv.actualLanPort();
+        if (act > 0) {
+            return "http://" + ip + ":" + act + "/mcp";
+        }
+        if (cfg == Config.getPortLocal()) {
+            return "端口与本机端口冲突 · 未监听";
+        }
+        if (!BridgeService.running) {
+            return "服务未启动 · " + ip + ":" + cfg;
+        }
+        return "未监听 · " + ip + ":" + cfg;
+    }
+
+    private View connCard(Kona.P p) {
+        LinearLayout card = Kit.vbox(this);
+        card.setBackground(Kit.gdStroke(20, p.surfaceLowest, p.outline, 1, this));
+
+        connRow(card, p, "本机", localValue(), false);
+        connRow(card, p, "局域网", lanValue(), false);
+        String tk = Config.getToken();
+        connRow(card, p, "令牌", tk.length() == 0 ? "不验证" : tk, true);
+
+        LinearLayout save = Kit.vbox(this);
+        save.setPadding(Kit.dp(this, 15), Kit.dp(this, 13),
+                Kit.dp(this, 15), Kit.dp(this, 13));
+        TextView btn = Kit.text(this, "复制地址和令牌", 13f, p.onSecondaryContainer, true);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(Kit.rippleBgReturn(Kit.gd(14, p.secondaryContainer, this),
+                Kit.alphaOf(p.onSurface, 0.1f)));
+        btn.setPadding(Kit.dp(this, 12), Kit.dp(this, 11),
+                Kit.dp(this, 12), Kit.dp(this, 11));
+        Kit.click(btn, new Runnable() {
+            public void run() {
+                copy();
+            }
+        });
+        save.addView(btn, Kit.lp(this, -1, -2));
+        card.addView(save, Kit.lp(this, -1, -2));
+        return card;
+    }
+
+    private View logCard(Kona.P p) {
+        LinearLayout card = Kit.vbox(this);
+        card.setBackground(Kit.gdStroke(20, p.surfaceLowest, p.outline, 1, this));
+
+        LinearLayout head = Kit.hbox(this);
+        head.setPadding(Kit.dp(this, 15), Kit.dp(this, 13),
+                Kit.dp(this, 15), Kit.dp(this, 13));
+        LinearLayout info = Kit.vbox(this);
+        info.addView(Kit.text(this, "运行日志", 13.5f, p.onSurface, true),
+                Kit.lp(this, -2, -2));
+        info.addView(Kit.text(this, "点击展开查看最近记录", 11.5f, p.onSurfaceVar),
+                Kit.lp(this, -2, -2, 0, 2, 0, 0));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2);
+        ilp.weight = 1;
+        head.addView(info, ilp);
+        ImageView chev = new ImageView(this);
+        chev.setImageResource(R.drawable.ic_chev_down);
+        chev.setImageTintList(ColorStateList.valueOf(p.onSurfaceVar));
+        chev.setRotation(logOpen ? 180f : 0f);
+        head.addView(chev, Kit.lp(this, 15, 15));
+        logChev = chev;
+        Kit.click(head, new Runnable() {
+            public void run() {
+                toggleLog();
+            }
+        });
+        card.addView(head, Kit.lp(this, -1, -2));
+
+        LinearLayout body = Kit.vbox(this);
+        body.setClipChildren(true);
+        body.addView(Kit.line(this, p.outline), Kit.lp(this, -1, 1));
+
+        String txt = Log.dump().trim();
+        if (txt.length() == 0) {
+            txt = "暂无日志";
+        }
+        String[] lines = txt.split("\n");
+        StringBuilder sb = new StringBuilder();
+        int max = Math.min(lines.length, 30);
+        for (int i = 0; i < max; i++) {
+            sb.append(lines[i]);
+            if (i < max - 1) {
+                sb.append('\n');
+            }
+        }
+        TextView tv = Kit.text(this, sb.toString(), 10.5f, p.onSurfaceVar);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setLineSpacing(Kit.dp(this, 3), 1f);
+        tv.setPadding(Kit.dp(this, 15), Kit.dp(this, 10),
+                Kit.dp(this, 15), Kit.dp(this, 12));
+        body.addView(tv, Kit.lp(this, -1, -2));
+
+        File f = App.crashFile(this);
+        if (f.exists()) {
+            TextView crash = Kit.text(this,
+                    "上次崩溃信息:\n" + App.read(f), 10.5f, p.danger);
+            crash.setTypeface(android.graphics.Typeface.MONOSPACE);
+            crash.setPadding(Kit.dp(this, 15), 0,
+                    Kit.dp(this, 15), Kit.dp(this, 12));
+            body.addView(crash, Kit.lp(this, -1, -2));
+        }
+
+        logBody = body;
+        card.addView(body, Kit.lp(this, -1, -2));
+        if (!logOpen) {
+            body.setVisibility(View.GONE);
+        }
+        return card;
+    }
+
+    private void toggleLog() {
+        if (logBody == null) {
+            return;
+        }
+        logOpen = !logOpen;
+        Kit.expand(logBody, logChev, logOpen);
+    }
+
+    private void enforce() {
+        try {
+            StopBar.setSmall(Config.isVdMode());
+        } catch (Throwable ignored) {
+        }
+        if (!StopBar.canDraw(this)) {
             return;
         }
         if (Config.isVdMode()) {
-            InfoBar.hide();
+            try {
+                InfoBar.hide();
+            } catch (Throwable ignored) {
+            }
             if (!VdMgr.shizukuAlive()) {
                 Log.add("Shizuku 未运行");
             } else if (!VdMgr.hasPerm()) {
@@ -144,445 +732,56 @@ public class MainActivity extends Activity {
             return;
         }
         if (Config.isInfoOn()) {
-            InfoBar.show(this);
+            try {
+                InfoBar.show(this);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private void askOrient() {
         try {
-            int[] s = VdMgr.autoSize(this);
-            float d = getResources().getDisplayMetrics().density;
-            int gap = Math.round(10 * d);
-
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            int padH = Math.round(22 * d);
-            box.setPadding(padH, Math.round(4 * d), padH, 0);
-
-            TextView hint = new TextView(this);
-            hint.setText("横屏应用和游戏选横屏，避免上下黑边。"
-                    + "建屏后也可以点小窗左上角的旋转按钮随时切换。");
-            hint.setTextSize(13f);
-            hint.setTextColor(0xFF9E9E9E);
-            hint.setLineSpacing(Math.round(3 * d), 1f);
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-            hlp.bottomMargin = Math.round(14 * d);
-            box.addView(hint, hlp);
-
-            box.addView(makeOrientButton("竖屏　" + s[0] + " × " + s[1],
-                    "普通应用、聊天、浏览器", 0, gap, d));
-            box.addView(makeOrientButton("横屏　" + s[1] + " × " + s[0],
-                    "横屏应用、游戏、TV 版", 1, 0, d));
-
-            orientDialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle("创建屏幕类型")
-                    .setCancelable(false)
-                    .setView(box)
-                    .setNegativeButton("取消，不启动",
-                            new android.content.DialogInterface.OnClickListener() {
-                                public void onClick(android.content.DialogInterface dg, int w) {
-                                    loading = true;
-                                    Config.setEnabled(false);
-                                    if (swEnable != null) {
-                                        swEnable.setChecked(false);
-                                    }
-                                    loading = false;
-                                    delayed();
-                                }
-                            })
-                    .show();
-        } catch (Throwable t) {
-            BridgeService.start(this);
-            delayed();
-        }
-    }
-
-    private View makeOrientButton(String title, String sub, final int orient,
-                                  int bottomMargin, float d) {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(16f);
-        t.setTextColor(0xFF1F1F1F);
-
-        TextView st = new TextView(this);
-        st.setText(sub);
-        st.setTextSize(12f);
-        st.setTextColor(0xFF6E6E6E);
-
-        col.addView(t, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-        slp.topMargin = Math.round(2 * d);
-        col.addView(st, slp);
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF2F2F5);
-        bg.setCornerRadius(16 * d);
-        bg.setStroke(Math.max(1, Math.round(d)), 0xFFD8D8DE);
-
-        col.setBackground(bg);
-        int ph = Math.round(18 * d);
-        int pv = Math.round(14 * d);
-        col.setPadding(ph, pv, ph, pv);
-        col.setClickable(true);
-        col.setFocusable(true);
-
-        col.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                androidx.appcompat.app.AlertDialog dlg = orientDialog;
-                orientDialog = null;
-                if (dlg != null) {
-                    try {
-                        dlg.dismiss();
-                    } catch (Throwable ignored) {
-                    }
-                }
-                Config.setVdOrient(orient);
-                BridgeService.start(MainActivity.this);
-                delayed();
-            }
-        });
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = bottomMargin;
-        col.setLayoutParams(lp);
-        return col;
-    }
-
-    private void showOverlayGate() {
-        ensureOverlay();
-    }
-
-    private void ensureOverlay() {
-        if (BridgeService.Settings0.canOverlay(this)) {
-            return;
-        }
-        try {
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle("需要悬浮窗权限")
-                    .setMessage("两种模式都需要悬浮窗权限。"
-                            + "请允许「显示在其他应用上层」。")
-                    .setPositiveButton("去开启",
-                            new android.content.DialogInterface.OnClickListener() {
-                                public void onClick(android.content.DialogInterface d, int w) {
-                                    try {
-                                        startActivity(new android.content.Intent(
-                                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                android.net.Uri.parse("package:" + getPackageName())));
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                            })
-                    .setNegativeButton("稍后", null)
-                    .show();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private void initUi() {
-        setContentView(R.layout.activity_main);
-
-        swEnable = (MaterialSwitch) findViewById(R.id.sw_enable);
-        tvStatus = (TextView) findViewById(R.id.tv_status);
-        tvUrls = (TextView) findViewById(R.id.tv_urls);
-        View perm = findViewById(R.id.box_perm);
-        if (perm != null) {
-            perm.setVisibility(View.VISIBLE);
-        }
-        View unlock = findViewById(R.id.btn_unlock);
-        if (unlock != null && Config.isVdMode()) {
-            unlock.setVisibility(View.GONE);
-        }
-        tvLog = (TextView) findViewById(R.id.tv_log);
-        tvCrash = (TextView) findViewById(R.id.tv_crash);
-
-        if (swEnable != null) {
-            swEnable.setChecked(Config.isEnabled());
-            swEnable.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                public void onCheckedChanged(CompoundButton v, boolean checked) {
-                    if (loading) {
-                        return;
-                    }
-                    Config.setEnabled(checked);
-                    if (checked) {
-                        if (Config.isVdMode()) {
-                            if (!Ui.ready()) {
-                                loading = true;
-                                swEnable.setChecked(false);
-                                loading = false;
+            final int[] s = VdMgr.autoSize(this);
+            Kona.P p = Kona.cur(this);
+            Kit.modalList(this, p, "创建屏幕类型",
+                    "请按照打开的应用选择屏幕类型。创建虚拟屏后，"
+                            + "可通过小窗右上角旋转按钮切换方向。",
+                    new String[]{"竖屏　" + s[0] + " × " + s[1],
+                            "横屏　" + s[1] + " × " + s[0]},
+                    new String[]{"普通应用、聊天、浏览器",
+                            "横屏应用、游戏、TV 版"},
+                    "取消",
+                    new Kit.OnOpt() {
+                        public void onOpt(int i) {
+                            if (i < 0) {
                                 Config.setEnabled(false);
-                                pendingCheck = true;
-                                ask("必须开启无障碍服务",
-                                        "虚拟屏模式需要无障碍服务来读取虚拟屏上的节点树。\n\n"
-                                        + "Shizuku 负责建屏和输入，无障碍负责读节点和点击；"
-                                        + "没有它，虚拟屏的 vd_tree 会一直失败。",
-                                        "去开启", 0);
-                                delayed();
+                                render();
                                 return;
                             }
-                            askOrient();
-                        } else {
-                            BridgeService.start(MainActivity.this);
+                            Config.setVdOrient(i == 0 ? 0 : 1);
+                            try {
+                                BridgeService.start(MainActivity.this);
+                            } catch (Throwable t) {
+                                Log.add("启动服务异常: " + t);
+                            }
+                            later(400);
                         }
-                    } else {
-                        BridgeService.stop(MainActivity.this);
-                    }
-                    delayed();
-                }
-            });
-        }
-
-        click(R.id.btn_a11y, new Act() {
-            public void run() {
-                openA11y();
-            }
-        });
-        click(R.id.btn_unlock, new Act() {
-            public void run() {
-                openA11y();
-                toast("请开启「KonaTap 兼容模式」");
-            }
-        });
-        click(R.id.btn_copy, new Act() {
-            public void run() {
-                copy();
-            }
-        });
-        click(R.id.btn_refresh, new Act() {
-            public void run() {
-                refresh();
-            }
-        });
-        click(R.id.btn_settings, new Act() {
-            public void run() {
-                try {
-                    startActivity(new Intent(MainActivity.this, SettingsActivity.class));
-                } catch (Throwable t) {
-                    toast("无法打开设置");
-                }
-            }
-        });
-
-        loading = false;
-        uiReady = true;
-        refresh();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        try {
-            syncSwitch();
-            refresh();
-            ensureReady();
-        } catch (Throwable t) {
-            Log.add("onResume 异常: " + t);
-        }
-    }
-
-    private void syncSwitch() {
-        if (swEnable == null) {
-            return;
-        }
-        boolean real = BridgeService.running;
-        if (swEnable.isChecked() != real) {
-            loading = true;
-            swEnable.setChecked(real);
-            loading = false;
-        }
-    }
-
-    private void ensureReady() {
-        if (!uiReady || pendingCheck) {
-            return;
-        }
-
-        if (!Ui.ready()) {
-            pendingCheck = true;
-            ask("必须开启无障碍服务",
-                    Config.isVdMode()
-                            ? "虚拟屏模式需要无障碍服务来读取虚拟屏上的节点树。\n\n"
-                            + "Shizuku 负责建屏和输入，无障碍负责读节点和点击；"
-                            + "没有它，虚拟屏的 vd_tree 会一直失败。"
-                            : "KonaTap需要无障碍服务才能读取屏幕和执行操作。\n\n"
-                            + "没有它，任何人都无法操作手机；有了它，AI 才能帮你做事。",
-                    "去开启", 0);
-            return;
-        }
-
-        if (!StopBar.canDraw(this)) {
-            pendingCheck = true;
-            ask("必须开启急停悬浮球",
-                    "这个应用会代替你操作手机。如果没有随时能停下的按钮，"
-                            + "万一 AI 误操作（误触卸载、误删、误付款），你没有办法拦住。\n\n"
-                            + "急停悬浮球是唯一的急停方式，必须开启才能使用。",
-                    "去授权", 1);
-            return;
-        }
-
-        if (Config.isVdMode()) {
-            StopBar.setSmall(true);
-            if (!StopBar.isShown()) {
-                StopBar.show(this);
-            }
-            InfoBar.hide();
-            return;
-        }
-
-        StopBar.setSmall(false);
-        if (!StopBar.isShown()) {
-            StopBar.show(this);
-        }
-        if (Config.isInfoOn() && !InfoBar.isShown()) {
-            InfoBar.show(this);
-        }
-    }
-
-    private void ask(String title, String msg, String ok, final int which) {
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(title)
-                .setMessage(msg)
-                .setCancelable(false)
-                .setPositiveButton(ok, new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        pendingCheck = false;
-                        if (which == 0) {
-                            openA11y();
-                        } else {
-                            openOverlay();
-                        }
-                    }
-                })
-                .setNegativeButton("退出应用", new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        finishAffinity();
-                    }
-                })
-                .show();
-    }
-
-    private void click(int id, final Act act) {
-        View v = findViewById(id);
-        if (v != null) {
-            v.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View view) {
-                    act.run();
-                }
-            });
-        }
-    }
-
-    private void delayed() {
-        if (tvStatus == null) {
-            return;
-        }
-        tvStatus.postDelayed(new Runnable() {
-            public void run() {
-                refresh();
-            }
-        }, 800);
-    }
-
-    private String overlayText() {
-        return BridgeService.Settings0.canOverlay(this) ? "已授权" : "未授权";
-    }
-
-    private String vdState() {
-        if (!VdMgr.ready()) {
-            String e = VdMgr.error();
-            return e.length() > 0 ? "未连接 · " + e : "未连接";
-        }
-        String info = VdMgr.info();
-        if (info.contains("ready=false")) {
-            String last = VdMgr.lastCreate();
-            return last.length() > 0 ? "建屏失败" : "无";
-        }
-        int w = VdMgr.pickInt(info, "width=");
-        int h = VdMgr.pickInt(info, "height=");
-        int id = VdMgr.pickInt(info, "displayId=");
-        if (w > 0 && h > 0) {
-            return id + "  " + w + "x" + h;
-        }
-        return "就绪";
-    }
-
-    private String realPortText() {
-        int p = HttpSrv.actualLocalPort();
-        return p > 0 ? String.valueOf(p) : "未监听";
-    }
-
-    private void refresh() {
-        if (!uiReady || tvStatus == null || tvUrls == null
-                || tvLog == null || tvCrash == null) {
-            return;
-        }
-        try {
-            String svc = BridgeService.running ? "运行中" : "已停止";
-            String a11y = Ui.ready() ? "已开启" : "未开启";
-            boolean unlock;
-            try {
-                unlock = com.google.android.accessibility.selecttospeak.SelectToSpeakService
-                        .isEnabled(this);
-            } catch (Throwable t) {
-                unlock = false;
-            }
-            String mode = StopBar.isShown() ? "悬浮球" : "未开启";
-
-            StringBuilder b = new StringBuilder();
-            if (Config.isPaused()) {
-                b.append("⚠ 已急停\n");
-            }
-            boolean vd = Config.isVdMode();
-            b.append("模式  ").append(vd ? "虚拟屏" : "普通");
-            b.append("\n服务  ").append(svc);
-            if (vd) {
-                String sh = !VdMgr.shizukuAlive() ? "未运行"
-                        : (VdMgr.hasPerm() ? "已授权" : "未授权");
-                b.append("\nShizuku  ").append(sh);
-                b.append("\n虚拟屏  ").append(vdState());
-                b.append("\n小窗  ").append(VdWin.isShowing() ? "已就绪" : "无");
-            } else {
-                b.append("\n无障碍  ").append(a11y);
-                b.append("\n兼容模式  ").append(unlock ? "已开启" : "未开启");
-                b.append("\n护栏  ").append(Guard.ENABLED ? "已开启" : "已关闭");
-                b.append("\nrev  ").append(A11ySvc.rev);
-            }
-            b.append("\n监听  ").append(realPortText());
-            b.append("\n悬浮窗  ").append(overlayText());
-            b.append("\n急停球  ").append(mode);
-            tvStatus.setText(b.toString());
-
-            String tk = Config.getToken();
-            tvUrls.setText("本机  " + Net.urlLocal()
-                    + "\n局域网  " + Net.urlLan()
-                    + "\n令牌  " + (tk.length() == 0 ? "(不验证)" : tk));
-
-            tvLog.setText(Log.dump().trim());
-
-            File f = App.crashFile(this);
-            if (f.exists()) {
-                tvCrash.setVisibility(View.VISIBLE);
-                tvCrash.setText("上次崩溃信息:\n" + App.read(f));
-            } else {
-                tvCrash.setVisibility(View.GONE);
-                tvCrash.setText("");
-            }
+                    });
         } catch (Throwable t) {
             try {
-                tvStatus.setText("刷新异常: " + t);
+                BridgeService.start(this);
             } catch (Throwable ignored) {
             }
+            later(400);
         }
     }
 
     private void openA11y() {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            toast("请找到「KonaTap」并开启");
+            Kit.toast(this, "请在系统设置中开启「KonaTap」无障碍服务");
         } catch (Throwable t) {
-            toast("无法打开无障碍设置");
+            Kit.toast(this, "无法跳转至无障碍设置");
         }
     }
 
@@ -591,9 +790,9 @@ public class MainActivity extends Activity {
             Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
             i.setData(Uri.parse("package:" + getPackageName()));
             startActivity(i);
-            toast("请允许「显示在其他应用上层」");
+            Kit.toast(this, "请授予「显示在其他应用上层」权限");
         } catch (Throwable t) {
-            toast("无法打开悬浮窗设置");
+            Kit.toast(this, "无法跳转至显示在其他应用上层设置");
         }
     }
 
@@ -603,71 +802,24 @@ public class MainActivity extends Activity {
             if (cm == null) {
                 return;
             }
-            String s = "本机: " + Net.urlLocal()
-                    + "\n局域网: " + Net.urlLan();
+            String s = "本机: " + Net.urlLocal() + "\n局域网: " + Net.urlLan();
             String tk = Config.getToken();
             if (tk.length() > 0) {
                 s = s + "\n令牌: " + tk;
             }
             cm.setPrimaryClip(ClipData.newPlainText("mcp", s));
-            toast("已复制");
+            Kit.toast(this, "已复制到剪贴板");
         } catch (Throwable t) {
-            toast("复制失败");
+            Kit.toast(this, "复制失败");
         }
     }
 
-    private void showAgreement() {
+    private void goOnboard() {
         try {
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle("用户协议 · 免责声明 · 隐私政策")
-                    .setMessage("欢迎使用 KonaTap，使用前请仔细阅读：\n\n"
-                            + "【用户协议】\n"
-                            + "1. 本应用提供本地 MCP 服务与屏幕自动化能力。\n"
-                            + "2. 请勿将本应用用于任何违法违规用途。\n\n"
-                            + "【免责声明】\n"
-                            + "1. 本应用完全开源，使用者自行承担使用风险。\n"
-                            + "2. AI 自动操作屏幕存在误操作可能（包括误点、误删等），"
-                            + "使用者应对 AI 的操作负全部责任。\n"
-                            + "3. 开发者不对任何数据丢失、资金损失或其它损失承担责任。\n\n"
-                            + "【隐私政策】\n"
-                            + "1. 本应用不收集、不上传任何个人数据。\n"
-                            + "2. 除用户主动发起的文件下载外，应用不访问互联网。\n"
-                            + "3. OCR 完全在本机离线运行，截图不会上传。\n"
-                            + "4. 所有数据仅保存在本机。\n\n"
-                            + "点击「同意并继续」即表示您已阅读并接受上述全部条款。")
-                    .setCancelable(false)
-                    .setPositiveButton("同意并继续",
-                            new android.content.DialogInterface.OnClickListener() {
-                                public void onClick(android.content.DialogInterface d, int w) {
-                                    Config.setAgreed(true);
-                                    if (!Config.isModePicked()) {
-                                        chooseMode();
-                                        return;
-                                    }
-                                    if (!Setup.done(MainActivity.this)) {
-                                        goOnboard();
-                                        return;
-                                    }
-                                    initUi();
-                                    enforcePermissions();
-                                }
-                            })
-                    .setNegativeButton("不同意",
-                            new android.content.DialogInterface.OnClickListener() {
-                                public void onClick(android.content.DialogInterface d, int w) {
-                                    finishAffinity();
-                                }
-                            })
-                    .show();
+            startActivity(new Intent(MainActivity.this, OnboardActivity.class));
         } catch (Throwable t) {
-            finishAffinity();
+            Log.add("无法打开引导页: " + t);
         }
-    }
-
-    private void toast(String s) {
-        try {
-            Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-        } catch (Throwable ignored) {
-        }
+        finish();
     }
 }

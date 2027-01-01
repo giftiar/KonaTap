@@ -279,7 +279,7 @@ public class Ui {
     public static String snapshot(boolean includeOffscreen) {
         AccessibilityService s = A11ySvc.inst;
         if (s == null) {
-            return "ERROR: 无障碍服务未开启，请先在 App 内开启「KonaTap」";
+            return "ERROR: 无障碍服务未开启，请先在应用内开启「KonaTap」无障碍服务";
         }
         AccessibilityNodeInfo root;
         try {
@@ -288,7 +288,7 @@ public class Ui {
             return "ERROR: 读取窗口失败 " + t;
         }
         if (root == null) {
-            return "ERROR: 当前窗口不可读（可能在系统安全界面或锁屏）";
+            return "ERROR: 当前窗口不可读（可能位于系统安全界面或锁屏）";
         }
 
         Rect scr = screen();
@@ -302,7 +302,7 @@ public class Ui {
         info.append("paused: ").append(Config.isPaused() ? "YES" : "no").append('\n');
         info.append("screen: ").append(scr.width()).append('x').append(scr.height()).append('\n');
         if (Config.isPaused()) {
-            info.append("WARNING: 用户已急停，所有操作被阻止。请勿尝试任何操作。\n");
+            info.append("WARNING: 用户已急停，所有操作已被阻止。不得尝试任何操作。\n");
         }
 
         Rect rb = new Rect();
@@ -350,7 +350,7 @@ public class Ui {
         info.append("elements: ").append(counter[0]);
         if (hidden[0] > 0) {
             info.append("（另有 ").append(hidden[0])
-                    .append(" 个屏外元素未列出，需要查看请传 include_offscreen=true）");
+                    .append(" 个屏外元素未列出；如需查看，请传入 include_offscreen=true）");
         }
         info.append('\n');
         info.append(a11yBlockedNote(counter[0]));
@@ -359,17 +359,16 @@ public class Ui {
             boolean pz = Config.isPaused();
             info.append("overlay: ").append(StopBar.MARK)
                     .append("  [用户专用·AI 禁止点击]").append('\n');
-            info.append("  状态: ").append(pz ? "已暂停（AI 写操作全部被拒）" : "运行中")
+            info.append("状态：").append(pz ? "已暂停（AI 写操作全部被拒绝）" : "运行中")
                     .append('\n');
-            info.append("  位置: ").append(StopBar.boundsText())
-                    .append("（屏幕右上角悬浮圆球现显示\"")
-                    .append(pz ? "续" : "停").append("\"）\n");
-            info.append("  用途: 手机用户的安全按钮。用户点一下 = 立即急停，")
-                    .append("再点一下 = 恢复。只有用户的手指能点它。\n");
-            info.append("  对你的要求: 不要点击、不要用坐标点它、不要尝试拖动它。")
-                    .append("它不在元素列表里，也无法用 @编号 选中。\n");
-            info.append("  遇到 paused: 说明用户已急停。立刻停下，告诉用户你被暂停了，")
-                    .append("等用户自己恢复，不要重试、不要绕过。\n");
+            info.append("位置：").append(StopBar.boundsText())
+                    .append("（屏幕右上角悬浮球当前显示「")
+                    .append(pz ? "续" : "停").append("」）\n");
+            info.append("用途：用户安全按钮。单击立即急停，再次单击恢复；仅用户可操作。\n");
+            info.append("AI 行为要求：禁止点击、坐标点击或拖动该控件；")
+                    .append("该控件不在元素列表中，无法通过 @编号 选中。\n");
+            info.append("遇到 paused：表示用户已急停。应立即停止操作并告知用户，")
+                    .append("等待用户恢复；不得重试或绕过。\n");
         }
 
         info.append("\n--- 界面变化 ---\n");
@@ -381,7 +380,7 @@ public class Ui {
 
         info.append("\n--- 元素 ---\n");
         if (body.length() == 0) {
-            info.append("(无交互元素，可尝试 ocr 看画面)\n");
+            info.append("(无交互元素，可尝试 OCR 查看画面)\n");
         } else {
             info.append(body);
         }
@@ -406,19 +405,19 @@ public class Ui {
         StringBuilder b = new StringBuilder();
         b.append("\nWARN: 本次快照读到 0 个元素，当前界面内容不可读。\n");
         if (unlock) {
-            b.append("  兼容模式服务已开启，但这个应用仍然没有返回无障碍树。\n");
-            b.append("  可能原因：该应用有更深层的防护，或页面正在加载。\n");
-            b.append("  建议：等 2 秒重新快照一次；仍为 0 就只能 ocr 看图，");
-            b.append("然后用坐标操作，但必须先用截图核对位置，不要盲点。\n");
+            b.append("兼容模式已开启，但该应用仍未返回无障碍节点树。\n");
+            b.append("可能原因：应用存在更深层限制，或页面尚未加载。\n");
+            b.append("建议：等待 2 秒后重新获取快照；若仍为 0，仅使用 OCR ")
+                    .append("并通过坐标操作，操作前必须截图核对位置。\n");
         } else {
             if (pkgNow.contains("systemui") || pkgNow.contains("settings")) {
-                b.append("  当前是系统界面，通常不应该为 0，可能是页面还在加载。等 1 秒再试。\n");
+                b.append("当前为系统界面，通常不应返回 0 个元素；可能页面仍在加载，请等待 1 秒后重试。\n");
             } else {
-                b.append("  兼容模式服务【未开启】。微信、夸克等应用会检测这项：");
-                b.append("未开启时它们故意不返回任何界面内容。\n");
-                b.append("  处理方式：告知用户去系统设置 → 无障碍 → 开启「KonaTap 兼容模式」，");
-                b.append("开启后再重新快照。\n");
-                b.append("  在用户开启之前，不要反复重试快照，也不要靠猜坐标点击。\n");
+                b.append("兼容模式未开启。部分应用（如微信）会检测该模式；")
+                        .append("未开启时可能不返回界面内容。\n");
+                b.append("处理方式：告知用户前往系统设置 → 无障碍 → 开启「KonaTap 兼容模式」，")
+                        .append("开启后重新获取快照。\n");
+                b.append("用户开启前，不得反复重试快照，也不得猜测坐标点击。\n");
             }
         }
         return b.toString();
@@ -454,8 +453,8 @@ public class Ui {
         } catch (Throwable ignored) {
         }
         StringBuilder b = new StringBuilder();
-        b.append("focus_note: 当前焦点窗口是小窗/分屏（").append(pkg)
-                .append("），不是全屏应用。你要找的内容可能在全屏应用里。\n");
+        b.append("focus_note: 当前焦点窗口为小窗/分屏（").append(pkg)
+                .append("），非全屏应用。目标内容可能位于全屏应用。\n");
         b.append(focusAdvice(rb, scr, "           "));
         return b.toString();
     }
@@ -586,24 +585,24 @@ public class Ui {
         boolean canDown = downBand >= minBand;
         StringBuilder b = new StringBuilder();
         if (!canUp && !canDown) {
-            b.append(pad).append("小窗几乎占满屏幕，无法用点击切换焦点，")
-                    .append("请让用户手动关闭小窗。\n");
+            b.append(pad).append("小窗几乎占满屏幕，无法通过点击切换焦点；")
+                    .append("请用户手动关闭小窗。\n");
             return b.toString();
         }
 
-        b.append(pad).append("小窗之外的区域属于下层窗口。点一下可以让焦点切到下层，")
-                .append("但可能误触下层的按钮、图标或其它内容。\n");
+        b.append(pad).append("小窗之外的区域属于下层窗口。单击可将焦点切换至下层，")
+                .append("但可能误触下层的按钮、图标或其他内容。\n");
 
         int[] pt = findBlankTapPoint(rb, scr);
         if (pt != null) {
             b.append(pad).append("已在 ").append(pt[0]).append(",").append(pt[1])
-                    .append(" 探测到空白处（下层该位置没有可点内容），可试：click(")
+                    .append(" 探测到空白处（下层该位置无可点击内容），可尝试：click(")
                     .append(pt[0]).append(", ").append(pt[1]).append(")\n");
         } else {
-            b.append(pad).append("未找到确认空白的位置，盲点有误触风险。\n");
+            b.append(pad).append("未找到可确认的空白位置，未确认位置点击存在误触风险。\n");
         }
-        b.append(pad).append("更稳妥的做法：请用户在手机上关掉小窗，")
-                .append("或用 list_apps 查包名后 open_app 重新打开目标应用。\n");
+        b.append(pad).append("建议用户关闭小窗，")
+                .append("或使用 list_apps 查询包名后通过 open_app 重新打开目标应用。\n");
         return b.toString();
     }
 
@@ -615,7 +614,7 @@ public class Ui {
             return;
         }
         info.append("focus: 小窗或分屏（未铺满屏幕）\n");
-        info.append("note: 下面的元素来自这个小窗，不是它后面的全屏应用。\n");
+        info.append("note: 以下元素来自该小窗，而非其后的全屏应用。\n");
         info.append(focusAdvice(rb, scr, "      "));
     }
 
@@ -1087,7 +1086,7 @@ public class Ui {
         if (changed) {
             if (fellBack) {
                 b.append("warning: 无障碍动作不可用，本次已降级为坐标点击，精度较低。");
-                b.append("请 screen_snapshot 确认是否落在预期页面。\n");
+                b.append("请使用 screen_snapshot 确认是否落在预期页面。\n");
             }
         } else {
             b.append("failed_times: ").append(fails).append('\n');

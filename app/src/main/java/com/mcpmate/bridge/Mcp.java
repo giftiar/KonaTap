@@ -25,7 +25,7 @@ import org.json.JSONObject;
 public class Mcp {
 
     public static final String PROTOCOL = "2024-11-05";
-    public static final String VERSION = "1.0.1";
+    public static final String VERSION = "1.1.1";
     public static final String VERSION_TEXT = VERSION;
     public static final String PROTOCOL_TEXT = PROTOCOL;
 
@@ -488,7 +488,8 @@ public class Mcp {
                 schema(props(prop("ms", "integer", "Milliseconds to wait")), required("ms"))));
 
         arr.put(tool("download",
-                "Downloads a file to /storage/emulated/0/Download/mcp-downloads/ .",
+                "Downloads a file into the configured download directory "
+                        + "(default /storage/emulated/0/Download/mcp-downloads/).",
                 schema(props(
                         prop("url", "string", "File URL"),
                         prop("filename", "string", "Saved name; inferred when omitted")), required("url"))));
@@ -775,7 +776,8 @@ public class Mcp {
             b.append(Config.getInterval() == 0 ? " (unlimited)" : "").append('\n');
             b.append("rev: ").append(A11ySvc.rev).append('\n');
             b.append("screen: ").append(Ui.screenInfo()).append('\n');
-            b.append("download_dir: ").append(Down.FULL_PATH).append('\n');
+            b.append("download_dir: ").append(Down.dirText(ctx))
+                    .append(Down.customTree() ? " (custom)" : "").append('\n');
             b.append("ocr: bundled mlkit text-recognition-chinese 16.0.1, fully offline");
             return result(b.toString(), false);
         }

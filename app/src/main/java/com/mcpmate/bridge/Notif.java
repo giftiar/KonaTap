@@ -40,7 +40,7 @@ public class Notif {
             b.setSmallIcon(android.R.drawable.stat_sys_warning);
             b.setContentTitle(Config.getName());
             b.setContentText(paused
-                    ? "已暂停：AI 的所有操作都被阻止。点击“续”恢复。"
+                    ? "已暂停：AI 操作已被阻止。点击「恢复」继续。"
                     : "运行中  " + Net.addrText());
             b.setOngoing(true);
             b.setOnlyAlertOnce(true);

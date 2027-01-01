@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License"></a>
-  <img src="https://img.shields.io/badge/Android-11%2B-green" alt="Android 11+">
+  <img src="https://img.shields.io/badge/Android-10%2B-green" alt="Android 10+">
   <img src="https://img.shields.io/badge/MCP-2024--11--05-orange" alt="MCP">
 </p>
 
@@ -35,17 +35,13 @@ injection into tools an AI can call directly.
 
 *   **🚀 Real background operation** — in virtual display mode the AI works on a
     fully isolated display while you keep using the main screen
-*   **👁️ Visible live** — a floating window previews the display; drag it, pinch
-    it, collapse it into a ball
-*   **👆 Direct touch** — one finger on the preview injects into the display in real time
+*   **👁️ Visible live** — a floating window previews the display; drag it by its
+    top handle, resize it from the corners, collapse it into a capsule
 *   **🧠 Mode isolation** — each mode has its own tool set and prompt, so the model
     never sees the other mode
 *   **📊 Actions report back** — every action returns what changed on screen: what
     appeared, what disappeared and where
-*   **🛡️ Guard rails** — danger-word blocking in both modes, plus node-failure
-    counting, screen-change checks and an emergency stop
 *   **🔌 Offline recognition** — OCR runs entirely on device, screenshots never leave the phone
-*   **🎨 Material 3** — six muted palettes, wallpaper colours from Android 12
 
 ---
 
@@ -53,19 +49,17 @@ injection into tools an AI can call directly.
 
 | Capability | Screen mode | Virtual display mode |
 |---|---|---|
-| Read UI | Node tree + OCR | OCR only |
+| Read UI | Node tree + OCR | Node tree + OCR |
 | Tap / long press / swipe | ✅ | ✅ |
 | Long drag | ✅ | ✅ |
-| Live finger tracking | ❌ | ✅ |
 | Text input | ✅ `set_text` | ✅ `type_text` |
 | Read focused field | ❌ | ✅ `read_focus_text` |
 | Keys | ✅ | ✅ `press_key` |
 | Change summary after action | ✅ | ✅ |
 | Floating preview | ❌ | ✅ |
 | Status card | ✅ | ❌ |
-| Danger-word guard | ✅ incl. permission/install | ✅ irreversible only |
-| Tool count | 22 | 13 |
-| Accessibility | **required** | not needed |
+| Tool count | 22 | 15 |
+| Accessibility | **required** | **required** (node tree) |
 | Shizuku | not needed | **required** |
 
 ---
@@ -74,7 +68,7 @@ injection into tools an AI can call directly.
 
 | Item | Requirement |
 |---|---|
-| Android | 11 or newer (accessibility screenshot needs API 30) |
+| Android | 10 or newer (accessibility screenshot needs API 30) |
 | Overlay permission | **Required in both modes**, for the emergency stop |
 | Storage permission | All-files access is needed for downloads |
 | Shizuku | Required only in virtual display mode |
@@ -97,39 +91,25 @@ In fallback a tap takes about 71 ms. Everything still works but is slower.
 ### 1. Install
 
 ```
-adb install KonaTap_1.0.1.apk
+adb install KonaTap_1.1.1.apk
 ```
 
 ### 2. First launch
 
 ```
-Accept the terms → Choose a mode → Setup list → Main screen
+Setup pages (4 steps) → Main screen
 ```
 
-The mode cannot be skipped. It can be changed later in settings.
+The work mode is chosen at the top of the main screen and can be switched at any time.
 
-### 3. Setup list
-
-**Screen mode:**
+### 3. Setup steps
 
 | # | Item | Needed |
 |---|---|---|
-| 1 | Accessibility service | **yes** |
-| 2 | Compatibility mode (WeChat and similar) | recommended |
-| 3 | Notification permission | recommended |
-| 4 | Battery optimisation whitelist | recommended |
-| 5 | Background pop-up | recommended |
-| 6 | Emergency stop ball | **yes** |
-
-**Virtual display mode:**
-
-| # | Item | Needed |
-|---|---|---|
-| 1 | Notification permission | recommended |
-| 2 | Battery optimisation whitelist | recommended |
-| 3 | Background pop-up | recommended |
-| 4 | Emergency stop ball | **yes** |
-| — | Shizuku permission | **yes** |
+| 1 | Read and accept the terms | **yes** |
+| 2 | Accessibility service | **yes** |
+| 3 | Compatibility mode (some apps) | optional |
+| 4 | Shizuku permission | virtual display mode only |
 
 ---
 
@@ -147,7 +127,7 @@ Use `server_status` to confirm the connection:
 ```json
 {
   "name": "KonaTap",
-  "version": "1.0.1",
+  "version": "1.1.1",
   "guard": "on",
   "paused": "no",
   "estop": "floating_ball (running)"
@@ -181,9 +161,10 @@ hands will interfere with each other**, so it suits situations where:
 
 ### UI elements
 
-*   **Status card** — top right, shows what the AI is doing
-*   **Emergency stop ball** — top right, 52dp, one tap to pause, tap again to
-    resume, draggable
+*   **Status card** — floating card showing what the AI is doing; expanded it shows
+    a timeline of done / current / pending steps
+*   **Emergency stop capsule** — a capsule on the right; tap the button to pause,
+    tap again to resume, drag to move; turns red while paused
 
 The stop ball is the only emergency exit and is always on. The status card can
 be turned off in settings.
@@ -192,7 +173,6 @@ be turned off in settings.
 
 | Mechanism | Behaviour |
 |---|---|
-| Danger-word guard | Refuses uninstall, pay, delete and similar |
 | Node failure counting | An element failing five times in a row is marked unusable |
 | Screen change check | Actions based on a stale ref are refused |
 | Emergency stop | All write actions are blocked immediately |
@@ -226,7 +206,7 @@ Your phone (main screen)
      Shizuku user service (shell identity)
         │ createVirtualDisplay
         ▼
-     Virtual display (private, invisible on the physical screen)
+     Virtual display 
         └─ Runs any app
 ```
 
@@ -234,10 +214,11 @@ Your phone (main screen)
 
 | State | Appearance | Interaction |
 |---|---|---|
-| Collapsed | 38dp green ball | Tap to expand, drag to move |
-| Expanded | Aspect-correct live preview | One finger maps to the display, two fingers pinch, ▾ collapses |
+| Collapsed | "Virtual display" capsule | Tap to expand; drag to move |
+| Expanded | Borderless window with live preview | Drag by the top handle; resize from the four corners (aspect kept); × collapses |
 
-Position is saved and restored on the next launch.
+Position is saved and restored on the next launch. Expanding and collapsing use a
+morph animation.
 
 ### Capabilities
 
@@ -247,10 +228,9 @@ Position is saved and restored on the next launch.
 | Capture | Full resolution from `ImageReader`, no process fork |
 | OCR | Offline Chinese recognition, returns precise centres |
 | Gestures | Tap, long press, swipe, long drag |
-| Live touch | One finger on the preview injects immediately, throttled to about 60 fps |
 | Keys | `press_key` sends back, home, recents, enter, backspace, menu and volume |
 | Launch app | `am start --display`, landscape apps rotate first |
-| Rotation | Chosen at creation, toggled from the preview at any time |
+| Rotation | Chosen before creation; adjusted automatically by the app declaration |
 | Text input | Bundled IME using `commitText`, Chinese supported |
 | Read field | `read_focus_text` returns current content and hint |
 
@@ -308,6 +288,8 @@ Most action tools accept `expect_rev` and `allow_stale` for screen-change checks
 | Tool | Arguments | Notes |
 |---|---|---|
 | `ocr` | `find`, `grid` | Recognise the display, returns text and centres |
+| `vd_tree` | — | Node tree of the display (needs accessibility) |
+| `vd_click_text` | `text` | Tap a node by text, no coordinates |
 | `click` | `x`, `y`, `expect`, `allow_stale`, `confirm_risk` | Tap, target verified first |
 | `long_click` | `x`, `y`, `expect`, `allow_stale`, `confirm_risk` | Long press, same check |
 | `swipe` | `x1`,`y1`,`x2`,`y2`,`duration`,`allow_stale` | Swipe, start point verified |
@@ -337,8 +319,7 @@ reconnect.
 | Network | Action interval (ms) | 300 | Minimum gap between actions |
 | Recognition | Report screen delta after actions | on | Off skips the delta, stale-tap checks still run |
 | Display | Status card | on | Screen mode only |
-| Theme | Follow wallpaper | on | Android 12+, Material You |
-| Theme | Manual theme colour | — | Six palettes: Mist Blue, Pine Green, Nightmare Purple, Warm Clay, Gardenia Pink, Celadon |
+| Downloads | Download path | Download/mcp-downloads/ | Pick any folder with the system file picker |
 
 Changing a port or the LAN switch restarts the service.
 
@@ -434,8 +415,9 @@ Screen mode:
   3. Try ocr instead of screen_snapshot
 
 Virtual display mode:
-  1. Only ocr is available, there is no node tree
-  2. Confirm an app is running on the display
+  1. Try vd_tree first (needs the accessibility service)
+  2. Fall back to ocr, or vd_click_text to tap by text
+  3. Confirm an app is running on the display
 ```
 
 ---
@@ -446,7 +428,7 @@ Virtual display mode:
 |---|---|
 | Size | about 56 MB |
 | ABIs | arm64-v8a, armeabi-v7a, x86, x86_64 |
-| Minimum OS | Android 11 |
+| Minimum OS | Android 10 |
 
 Most of the size is the bundled offline OCR engine and Chinese model, which runs
 entirely on device.

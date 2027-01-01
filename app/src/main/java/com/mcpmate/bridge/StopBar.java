@@ -19,12 +19,10 @@ package com.mcpmate.bridge;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.provider.Settings;
 import android.view.Display;
@@ -32,28 +30,26 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class StopBar {
 
-    public static final String MARK = "MCP急停开关";
-
-    private static final int SIZE_DP = 52;
-    private static final int SIZE_SMALL_DP = 38;
+    public static final String MARK = "MCP 急停开关";
 
     private static volatile boolean small;
 
+    private static WindowManager wm;
+    private static LinearLayout capsule;
+    private static TextView label;
+    private static TextView btn;
+    private static volatile boolean shown;
+    private static final Rect RECT = new Rect();
+    private static WindowManager.LayoutParams lp;
+    private static int hintMoved;
+
     public static void setSmall(boolean v) {
-        if (small == v) {
-            return;
-        }
         small = v;
-        Context c = BridgeService.ctx();
-        if (c != null && shown) {
-            hide();
-            show(c);
-        }
     }
 
     public static boolean isSmall() {
@@ -67,12 +63,6 @@ public class StopBar {
         hide();
         show(c);
     }
-
-    private static WindowManager wm;
-    private static FrameLayout root;
-    private static TextView label;
-    private static volatile boolean shown;
-    private static final Rect RECT = new Rect();
 
     public static boolean hitBall(int x, int y) {
         if (!shown) {
@@ -116,20 +106,6 @@ public class StopBar {
         return new int[]{w, h};
     }
 
-    private static void syncRect(Context c, WindowManager.LayoutParams lp, int sizePx) {
-        int sw = realSize(c)[0];
-        if (sw <= 0) {
-            return;
-        }
-        int margin = dp(c, 8);
-        int left = sw - sizePx - lp.x;
-        int top = lp.y;
-        synchronized (RECT) {
-            RECT.set(left - margin, top - margin,
-                    left + sizePx + margin, top + sizePx + margin);
-        }
-    }
-
     public static boolean canDraw(Context c) {
         try {
             if (Build.VERSION.SDK_INT < 23) {
@@ -145,24 +121,15 @@ public class StopBar {
         return shown;
     }
 
-    private static int dp(Context c, int v) {
-        try {
-            return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
-        } catch (Throwable t) {
-            return v * 3;
+    private static String desc() {
+        return MARK + "：用户专用安全按钮。单击立即暂停 AI 操作，再次单击恢复；长按可拖动。"
+                + "当前状态=" + (Config.isPaused() ? "已暂停" : "运行中");
+    }
+
+    private static void syncRect(WindowManager.LayoutParams p) {
+        synchronized (RECT) {
+            RECT.set(p.x, p.y, p.x + p.width, p.y + p.height);
         }
-    }
-
-    private static int bgColor(boolean paused) {
-        return paused ? 0xFF2E7D32 : 0xFFD32F2F;
-    }
-
-    private static GradientDrawable circle(Context c, boolean paused) {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(bgColor(paused));
-        g.setStroke(dp(c, 2), 0x40FFFFFF);
-        return g;
     }
 
     public static synchronized void show(Context ctx) {
@@ -179,26 +146,36 @@ public class StopBar {
             if (wm == null) {
                 return;
             }
+            Kona.P pal = Kona.cur(app);
 
-            final int sizePx = dp(app, small ? SIZE_SMALL_DP : SIZE_DP);
-            final boolean paused = Config.isPaused();
+            final LinearLayout cap = Kit.hbox(app);
+            cap.setPadding(Kit.dp(app, 16), Kit.dp(app, 9),
+                    Kit.dp(app, 9), Kit.dp(app, 9));
+            Kit.rippleBg(cap, Kit.pill(pal.surfaceLowest, pal.outlineStrong, 1, app),
+                    Kit.alphaOf(pal.onSurface, 0.08f));
+            Kit.shadow(cap, 6);
 
-            FrameLayout box = new FrameLayout(app);
-            GradientDrawable base = circle(app, paused);
-            box.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(0x40FFFFFF), base, null));
-            box.setElevation(dp(app, 7));
+            boolean running0 = BridgeService.running;
+            boolean paused0 = Config.isPaused();
 
-            TextView t = new TextView(app);
-            t.setGravity(Gravity.CENTER);
-            t.setTextSize(15);
-            t.setTextColor(Color.WHITE);
-            t.setText(paused ? "续" : "停");
-            t.setContentDescription(desc());
-            FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT);
-            box.addView(t, tp);
+            TextView lb = Kit.text(app, labelText(running0, paused0), 13f,
+                    pal.onSurface, false);
+            lb.setSingleLine(true);
+            cap.addView(lb, Kit.lp(app, -2, -2, 0, 0, 10, 0));
+
+            TextView bt = Kit.text(app, btnText(running0, paused0), 11.5f,
+                    pal.onPrimary, true);
+            bt.setSingleLine(true);
+            bt.setGravity(Gravity.CENTER);
+            bt.setBackground(Kit.pill(pal.primary, 0, 0, app));
+            bt.setPadding(Kit.dp(app, 13), Kit.dp(app, 5),
+                    Kit.dp(app, 13), Kit.dp(app, 5));
+            cap.addView(bt, Kit.lp(app, -2, -2));
+
+            cap.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int w = cap.getMeasuredWidth();
+            int h = cap.getMeasuredHeight();
 
             int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
@@ -206,92 +183,64 @@ public class StopBar {
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                     : WindowManager.LayoutParams.TYPE_PHONE;
 
-            final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    sizePx, sizePx, type, flags, PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.TOP | Gravity.END;
+            final WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                    w, h, type, flags, PixelFormat.TRANSLUCENT);
+            p.gravity = Gravity.TOP | Gravity.START;
 
-            final int[] lim = new int[]{0, 0};
-            int[] sz0 = realSize(app);
-            lim[0] = Math.max(0, sz0[0] - sizePx);
-            lim[1] = Math.max(0, sz0[1] - sizePx);
-
+            int[] sz = realSize(app);
+            int defX = Math.max(0, sz[0] - w - Kit.dp(app, 12));
+            int defY = Math.max(Kit.dp(app, 70), Math.round(sz[1] * 0.33f));
             int sx = Config.getStopX();
             int sy = Config.getStopY();
-            lp.x = sx < 0 ? dp(app, 12) : Math.min(sx, lim[0]);
-            lp.y = sy < 0 ? dp(app, 132) : Math.min(sy, lim[1]);
-            Config.setStopPos(lp.x, lp.y);
+            p.x = sx < 0 ? defX : Math.min(sx, Math.max(0, sz[0] - w));
+            p.y = sy < 0 ? defY : Math.min(sy, Math.max(0, sz[1] - h));
 
-            box.setOnTouchListener(new View.OnTouchListener() {
+            final int limitW = Math.max(0, sz[0] - w);
+            final int limitH = Math.max(0, sz[1] - h);
+
+            cap.setOnTouchListener(new View.OnTouchListener() {
                 float downX;
                 float downY;
                 int startX;
                 int startY;
                 boolean dragging;
 
-                @Override
                 public boolean onTouch(View host, MotionEvent e) {
                     int act = e.getActionMasked();
                     if (act == MotionEvent.ACTION_DOWN) {
-                        int[] sz = realSize(app);
-                        lim[0] = Math.max(0, sz[0] - sizePx);
-                        lim[1] = Math.max(0, sz[1] - sizePx);
-                        if (lp.x > lim[0] || lp.y > lim[1]) {
-                            if (lp.x > lim[0]) {
-                                lp.x = lim[0];
-                            }
-                            if (lp.y > lim[1]) {
-                                lp.y = lim[1];
-                            }
-                            try {
-                                wm.updateViewLayout(host, lp);
-                            } catch (Throwable ignored) {
-                            }
-                            Config.setStopPos(lp.x, lp.y);
-                            syncRect(app, lp, sizePx);
-                        }
                         downX = e.getRawX();
                         downY = e.getRawY();
-                        startX = lp.x;
-                        startY = lp.y;
+                        startX = p.x;
+                        startY = p.y;
                         dragging = false;
                         return true;
                     }
                     if (act == MotionEvent.ACTION_MOVE) {
                         int dx = (int) (e.getRawX() - downX);
                         int dy = (int) (e.getRawY() - downY);
-                        if (!dragging
-                                && (Math.abs(dx) > dp(app, 6) || Math.abs(dy) > dp(app, 6))) {
+                        if (!dragging && (Math.abs(dx) > Kit.dp(app, 6)
+                                || Math.abs(dy) > Kit.dp(app, 6))) {
                             dragging = true;
                         }
                         if (dragging) {
-                            lp.x = startX - dx;
-                            lp.y = startY + dy;
-                            if (lp.x < 0) {
-                                lp.x = 0;
-                            }
-                            if (lp.x > lim[0]) {
-                                lp.x = lim[0];
-                            }
-                            if (lp.y < 0) {
-                                lp.y = 0;
-                            }
-                            if (lp.y > lim[1]) {
-                                lp.y = lim[1];
-                            }
+                            p.x = clamp(startX + dx, 0, limitW);
+                            p.y = clamp(startY + dy, 0, limitH);
                             try {
-                                wm.updateViewLayout(host, lp);
+                                wm.updateViewLayout(host, p);
                             } catch (Throwable ignored) {
                             }
-                            syncRect(app, lp, sizePx);
+                            syncRect(p);
                         }
                         return true;
                     }
                     if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                        if (!dragging) {
+                        if (!dragging
+                                && e.getX() >= bt.getLeft() && e.getX() <= bt.getRight()
+                                && e.getY() >= bt.getTop() && e.getY() <= bt.getBottom()) {
                             toggle(app);
-                        } else {
-                            Config.setStopPos(lp.x, lp.y);
-                            syncRect(app, lp, sizePx);
+                        } else if (dragging) {
+                            Config.setStopPos(p.x, p.y);
+                            syncRect(p);
                         }
                         return true;
                     }
@@ -299,26 +248,109 @@ public class StopBar {
                 }
             });
 
-            wm.addView(box, lp);
-            root = box;
-            label = t;
+            wm.addView(cap, p);
+            capsule = cap;
+            label = lb;
+            btn = bt;
+            lp = p;
             shown = true;
-            syncRect(app, lp, sizePx);
-            Log.add("悬浮球已就位（点击急停，长按拖动）");
+            applyState(app);
+            syncRect(p);
+            Log.add("悬浮球已就位（单击急停，长按拖动）");
         } catch (Throwable t) {
             Log.add("悬浮球创建失败: " + t);
         }
     }
 
+    private static int clamp(int v, int min, int max) {
+        if (v < min) {
+            return min;
+        }
+        if (v > max) {
+            return max;
+        }
+        return v;
+    }
+
+    private static String labelText(boolean running, boolean paused) {
+        if (!running) {
+            return "待机";
+        }
+        return paused ? "已急停" : "运行中";
+    }
+
+    private static String btnText(boolean running, boolean paused) {
+        return (running && paused) ? "恢复" : "急停";
+    }
+
+    private static void remeasure(Context app) {
+        try {
+            if (capsule == null || lp == null) {
+                return;
+            }
+            capsule.measure(
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int w = capsule.getMeasuredWidth();
+            int h = capsule.getMeasuredHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            int[] sz = realSize(app);
+            int nw = Math.min(w, Math.max(1, sz[0]));
+            int nh = Math.min(h, Math.max(1, sz[1]));
+            if (nw == lp.width && nh == lp.height) {
+                return;
+            }
+            lp.width = nw;
+            lp.height = nh;
+            lp.x = clamp(lp.x, 0, Math.max(0, sz[0] - nw));
+            lp.y = clamp(lp.y, 0, Math.max(0, sz[1] - nh));
+            if (wm != null && capsule.getParent() != null) {
+                wm.updateViewLayout(capsule, lp);
+            }
+            syncRect(lp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void applyState(Context app) {
+        Kona.P p = Kona.cur(app);
+        boolean running = BridgeService.running;
+        boolean paused = Config.isPaused();
+
+        String txt = labelText(running, paused);
+        String bt = btnText(running, paused);
+        if (label != null) {
+            label.setText(txt);
+            label.setTextColor(paused ? p.danger : p.onSurface);
+            label.setContentDescription(desc());
+        }
+        if (btn != null) {
+            btn.setText(bt);
+            btn.setTextColor(paused
+                    ? (p.dark ? 0xFF1A1A1A : 0xFFFFFFFF) : p.onPrimary);
+            btn.setBackground(Kit.pill(paused ? p.danger : p.primary, 0, 0, app));
+        }
+        if (capsule != null) {
+            Kit.rippleBg(capsule,
+                    Kit.pill(p.surfaceLowest, p.outlineStrong, 1, app),
+                    Kit.alphaOf(p.onSurface, 0.08f));
+        }
+        remeasure(app);
+    }
+
     public static synchronized void hide() {
         try {
-            if (wm != null && root != null) {
-                wm.removeView(root);
+            if (wm != null && capsule != null) {
+                wm.removeView(capsule);
             }
         } catch (Throwable ignored) {
         }
-        root = null;
+        capsule = null;
         label = null;
+        btn = null;
+        lp = null;
         wm = null;
         shown = false;
         synchronized (RECT) {
@@ -326,12 +358,11 @@ public class StopBar {
         }
     }
 
-    private static String desc() {
-        return MARK + "：用户专用安全按钮。点一下立即暂停 AI 操作，再点恢复，长按可拖动。"
-                + "当前状态=" + (Config.isPaused() ? "已暂停" : "运行中");
-    }
-
     private static void toggle(Context app) {
+        if (!BridgeService.running) {
+            Kit.toast(app, "服务未启动");
+            return;
+        }
         setPaused(app, !Config.isPaused(), true);
     }
 
@@ -339,7 +370,10 @@ public class StopBar {
         Config.setPaused(nowPaused);
         String msg = nowPaused ? "已急停：AI 的所有操作已被阻止" : "已恢复：允许 AI 操作";
         Log.add(msg);
-        repaint(app, nowPaused);
+        try {
+            applyState(app);
+        } catch (Throwable ignored) {
+        }
         try {
             Notif.alert(app, nowPaused);
         } catch (Throwable ignored) {
@@ -353,26 +387,30 @@ public class StopBar {
         } catch (Throwable ignored) {
         }
         if (toast) {
-            try {
-                android.widget.Toast.makeText(app, msg,
-                        android.widget.Toast.LENGTH_LONG).show();
-            } catch (Throwable ignored) {
-            }
+            Kit.toast(app, msg);
         }
     }
 
     static void repaint(Context app, boolean nowPaused) {
         try {
-            if (root != null) {
-                root.setBackground(new RippleDrawable(
-                        ColorStateList.valueOf(0x40FFFFFF),
-                        circle(app, nowPaused), null));
-            }
-            if (label != null) {
-                label.setText(nowPaused ? "续" : "停");
-                label.setContentDescription(desc());
-            }
+            applyState(app);
         } catch (Throwable ignored) {
         }
+    }
+
+    static void syncPos() {
+        WindowManager.LayoutParams p = lp;
+        if (p == null || wm == null || capsule == null) {
+            return;
+        }
+        int[] sz = realSize(capsule.getContext());
+        p.x = clamp(p.x, 0, Math.max(0, sz[0] - p.width));
+        p.y = clamp(p.y, 0, Math.max(0, sz[1] - p.height));
+        try {
+            wm.updateViewLayout(capsule, p);
+        } catch (Throwable ignored) {
+        }
+        Config.setStopPos(p.x, p.y);
+        syncRect(p);
     }
 }

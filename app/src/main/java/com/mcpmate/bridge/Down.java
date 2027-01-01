@@ -17,11 +17,14 @@
 
 package com.mcpmate.bridge;
 
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 
 import java.io.File;
@@ -36,6 +39,73 @@ public class Down {
 
     public static final String DIR = "mcp-downloads";
     public static final String FULL_PATH = "/storage/emulated/0/Download/" + DIR + "/";
+
+    public static boolean customTree() {
+        String t = Config.getDownloadTree();
+        return t != null && t.length() > 0;
+    }
+
+    public static String dirText(Context ctx) {
+        if (!customTree()) {
+            return FULL_PATH;
+        }
+        String l = Config.getDownloadLabel();
+        if (l != null && l.length() > 0) {
+            return l;
+        }
+        String raw = Config.getDownloadTree();
+        int i = raw.lastIndexOf("%3A");
+        if (i >= 0) {
+            try {
+                return Uri.decode(raw.substring(i + 3));
+            } catch (Throwable ignored) {
+            }
+        }
+        return raw;
+    }
+
+    public static boolean hasTreePermission(Context ctx) {
+        if (!customTree() || ctx == null) {
+            return false;
+        }
+        try {
+            Uri want = Uri.parse(Config.getDownloadTree());
+            for (UriPermission p : ctx.getContentResolver().getPersistedUriPermissions()) {
+                if (want.equals(p.getUri()) && p.isWritePermission()) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static Uri treeParent(Context ctx) {
+        Uri tree = Uri.parse(Config.getDownloadTree());
+        String docId = DocumentsContract.getTreeDocumentId(tree);
+        return DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+    }
+
+    private static Uri createInTree(Context ctx, String mime, String name) {
+        try {
+            ContentResolver cr = ctx.getContentResolver();
+            Uri parent = treeParent(ctx);
+            Uri uri = DocumentsContract.createDocument(cr, parent, mime, name);
+            if (uri != null) {
+                return uri;
+            }
+            int dot = name.lastIndexOf('.');
+            String base = dot > 0 ? name.substring(0, dot) : name;
+            String ext = dot > 0 ? name.substring(dot) : "";
+            for (int i = 1; i < 60 && uri == null; i++) {
+                uri = DocumentsContract.createDocument(cr, parent, mime,
+                        base + "(" + i + ")" + ext);
+            }
+            return uri;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     private static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -80,16 +150,31 @@ public class Down {
                 mime = mime.substring(0, semi).trim();
             }
 
-            ContentValues cv = new ContentValues();
-            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-            cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            cv.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/" + DIR);
-
-            Uri uri = ctx.getContentResolver()
-                    .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-            if (uri == null) {
-                return "ERROR: 无法在 Download/" + DIR + " 创建文件";
+            Uri uri;
+            String savedDir;
+            if (customTree()) {
+                if (!hasTreePermission(ctx)) {
+                    return "ERROR: 自定义下载目录的写入权限已失效，"
+                            + "请前往设置页重新选择下载路径";
+                }
+                uri = createInTree(ctx, mime, filename);
+                if (uri == null) {
+                    return "ERROR: 无法在自定义下载目录创建文件 "
+                            + dirText(ctx);
+                }
+                savedDir = dirText(ctx);
+            } else {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/" + DIR);
+                uri = ctx.getContentResolver()
+                        .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) {
+                    return "ERROR: 无法在 Download/" + DIR + " 创建文件";
+                }
+                savedDir = FULL_PATH;
             }
 
             InputStream in = conn.getInputStream();
@@ -120,7 +205,7 @@ public class Down {
 
             return "ok\neffect: changed\nfile: " + filename
                     + "\nsize: " + size(total)
-                    + "\npath: " + FULL_PATH + filename;
+                    + "\npath: " + savedDir + filename;
         } catch (Throwable t) {
             return "ERROR: 下载失败 " + t;
         } finally {
@@ -144,7 +229,59 @@ public class Down {
         }
     }
 
+    private static String listTree(Context ctx) {
+        Map<String, Long> files = new LinkedHashMap<String, Long>();
+        String err = null;
+        if (!hasTreePermission(ctx)) {
+            err = "自定义目录的读写权限已失效，请前往设置页重新选择下载路径";
+        } else {
+            Cursor c = null;
+            try {
+                Uri tree = Uri.parse(Config.getDownloadTree());
+                String docId = DocumentsContract.getTreeDocumentId(tree);
+                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+                c = ctx.getContentResolver().query(children,
+                        new String[]{
+                                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                DocumentsContract.Document.COLUMN_SIZE},
+                        null, null, null);
+                while (c != null && c.moveToNext()) {
+                    String n = c.getString(0);
+                    if (n != null) {
+                        files.put(n, Long.valueOf(c.getLong(1)));
+                    }
+                }
+            } catch (Throwable t) {
+                err = String.valueOf(t);
+            } finally {
+                if (c != null) {
+                    try {
+                        c.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("dir: ").append(dirText(ctx)).append('\n');
+        sb.append("count: ").append(files.size()).append('\n');
+        if (err != null) {
+            sb.append("warn: ").append(err).append('\n');
+            sb.append("fix: 设置 → 下载 → 下载路径 → 选择\n");
+        }
+        for (Map.Entry<String, Long> e : files.entrySet()) {
+            sb.append(e.getKey()).append("  (").append(size(e.getValue().longValue())).append(")\n");
+        }
+        if (files.size() == 0) {
+            sb.append("(暂无文件)\n");
+        }
+        return sb.toString();
+    }
+
     public static String list(Context ctx) {
+        if (customTree()) {
+            return listTree(ctx);
+        }
         Map<String, Long> files = new LinkedHashMap<String, Long>();
         String fileErr = null;
         boolean dirScanned = false;
@@ -160,14 +297,14 @@ public class Down {
                     }
                 }
                 if (files.isEmpty() && !allFilesOk()) {
-                    fileErr = "缺少「所有文件访问权限」，读不到目录内容"
-                            + "（下面只列出系统媒体库已知的文件，可能不全）";
+                    fileErr = "缺少「所有文件访问权限」，无法读取目录内容"
+                            + "（以下仅列出系统媒体库已知文件，可能不完整）";
                 }
             } else {
                 fileErr = allFilesOk()
-                        ? "无法列目录，目录可能不存在"
-                        : "缺少「所有文件访问权限」，无法直接读目录"
-                        + "（下面只列出系统媒体库已知的文件，可能不全）";
+                        ? "无法列出目录，目录可能不存在"
+                        : "缺少「所有文件访问权限」，无法直接读取目录"
+                        + "（以下仅列出系统媒体库已知文件，可能不完整）";
             }
         } catch (Throwable t) {
             fileErr = String.valueOf(t);

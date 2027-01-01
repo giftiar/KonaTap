@@ -155,7 +155,7 @@ public class BridgeService extends Service {
                 VdWin.show(c);
             }
         } else {
-            Log.add("缺少悬浮窗权限，请到设置页授予");
+            Log.add("缺少悬浮窗权限，请在设置页授予");
         }
 
         VdMgr.setListener(new VdMgr.Listener() {
@@ -166,7 +166,7 @@ public class BridgeService extends Service {
                         String sweep = VdMgr.killAllDisplays();
                         Log.add("冷启动清理 " + sweep.replace("\n", " | "));
                         String r = VdMgr.create(c);
-                        Log.add("建屏 " + r);
+                        Log.add("创建虚拟屏 " + r);
                         if (r.startsWith("OK")) {
                             new android.os.Handler(android.os.Looper.getMainLooper())
                                     .post(new Runnable() {
@@ -191,7 +191,7 @@ public class BridgeService extends Service {
         }
         if (!VdMgr.hasPerm()) {
             VdMgr.reset();
-            Log.add("Shizuku 未授权（或授权已被撤销），请到设置页重新授权");
+            Log.add("Shizuku 未授权（或授权已被撤销），请前往设置页重新授权");
             return;
         }
         VdMgr.bind(c);
@@ -282,7 +282,7 @@ public class BridgeService extends Service {
         if (nm == null) {
             return;
         }
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "MCP桥服务",
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "KonaTap服务",
                 NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);

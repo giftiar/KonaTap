@@ -63,8 +63,8 @@ public class HttpSrv {
         }
         if (allowLan && lanPort > 0) {
             if (lanPort == localPort) {
-                Log.add("局域网端口与本机端口相同，局域网监听已跳过；"
-                        + "请到设置页把两个端口改成不同值");
+                Log.add("局域网端口与本机端口相同，已跳过局域网监听；"
+                        + "请在设置页将两个端口设置为不同值");
             } else {
                 bind(lanPort, true);
             }
@@ -131,6 +131,19 @@ public class HttpSrv {
         return -1;
     }
 
+    public static int actualLanPort() {
+        List<HttpSrv> copy;
+        synchronized (SERVERS) {
+            copy = new ArrayList<HttpSrv>(SERVERS);
+        }
+        for (HttpSrv s : copy) {
+            if (s.running && s.lan && s.actualPort > 0) {
+                return s.actualPort;
+            }
+        }
+        return -1;
+    }
+
     public static synchronized int runningCount() {
         int n = 0;
         synchronized (SERVERS) {
@@ -169,7 +182,7 @@ public class HttpSrv {
     public static String testLocalBlocking() {
         int p = actualLocalPort();
         if (p <= 0) {
-            return "未监听（服务器没起来）";
+            return "未监听（服务未启动）";
         }
         return probe(p, "127.0.0.1");
     }
@@ -181,10 +194,10 @@ public class HttpSrv {
         }
         String ip = Net.wifiIp();
         if (ip.length() == 0) {
-            return "局域网：没连上 Wi-Fi，拿不到本机地址";
+            return "局域网：未连接 Wi-Fi，无法获取本机地址";
         }
         if (p == Config.getPortLocal()) {
-            return "局域网：端口与本机相同，监听被跳过";
+            return "局域网：端口与本机相同，已跳过监听";
         }
         String r = probe(p, ip);
         return "局域网 " + ip + ":" + p + "\n" + r;
@@ -227,10 +240,10 @@ public class HttpSrv {
                 return "MCP 响应正常";
             }
             if ("401".equals(code)) {
-                return "端口通，但令牌被拒（401）\n检查设置页令牌是否与客户端一致";
+                return "端口可达，但令牌被拒绝（401）\n检查设置页令牌是否与客户端一致";
             }
             if ("404".equals(code)) {
-                return "端口被别的程序占用（404）\n换个端口试试";
+                return "端口被其他程序占用（404）\n请更换端口";
             }
             return "端口有响应但状态异常 HTTP " + code;
         } catch (Throwable t) {
@@ -368,7 +381,7 @@ public class HttpSrv {
 
             if (!"/mcp".equals(path)) {
                 if ("/".equals(path) || path.length() == 0) {
-                    sendText(out, 200, "MCP桥运行中\n端点: POST /mcp\n"
+                    sendText(out, 200, "KonaTap运行中\n端点: POST /mcp\n"
                             + "无障碍: " + (Ui.ready() ? "已连接" : "未连接"));
                     return;
                 }

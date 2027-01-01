@@ -1,8 +1,5 @@
 # 致谢与第三方声明
 
-## 作者
-
-产品设计、技术方案与测试：giftiar
 
 ---
 
@@ -43,8 +40,6 @@
 |---|---|---|---|
 | [Shizuku API](https://github.com/RikkaApps/Shizuku-API) | RikkaApps | Apache 2.0 | 以 shell 身份运行特权服务 |
 | [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | LSPosed | Apache 2.0 | 访问隐藏 API |
-| [Material Components](https://github.com/material-components/material-components-android) | Google | Apache 2.0 | Material 3 组件 |
-| [AndroidX AppCompat](https://developer.android.com/jetpack/androidx) | Google | Apache 2.0 | Activity 兼容 |
 | [ML Kit Text Recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2) | Google | Google ML Kit 服务条款 | 离线中文文字识别 |
 
 ---
